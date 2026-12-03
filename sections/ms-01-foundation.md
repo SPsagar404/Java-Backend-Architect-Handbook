@@ -27,9 +27,24 @@
 15. Production Challenges in Microservices
 16. Complete Sample Microservices Project
 17. Full Project Structures
-18. Microservices Best Practices
-19. Interview Questions (100+)
-20. Hands-on Exercises
+18. Build It Yourself -- Order Processing Microservices
+19. Splitting a System into Services (Decomposition and DDD)
+20. Service-to-Service Communication -- Deep Theory
+21. Reliable Messaging -- Outbox, Idempotent Consumers, Ordering
+22. Sagas in Depth -- Business Transactions Across Services
+23. Data Across Services -- Queries, Joins and Consistency
+24. Resilience in Depth -- Stopping Failures From Spreading
+25. Security in Depth -- Zero Trust Between Services
+26. Observability in Depth -- Seeing Inside a Distributed System
+27. Deployment and Release -- Shipping Without Downtime
+28. Scaling and Performance Across Services
+29. Testing Microservices
+30. Migrating From a Monolith -- Step by Step
+31. Production Troubleshooting Playbook
+32. Architect's Decision Sheet and Quick Revision
+33. Microservices Best Practices
+34. Interview Questions (100+)
+35. Hands-on Exercises
 
 ---
 

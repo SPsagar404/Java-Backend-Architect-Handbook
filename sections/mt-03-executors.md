@@ -102,6 +102,8 @@ New task arrives:
         └─ DiscardOldestPolicy: drops oldest queued task, retries
 ```
 
+> **Architect's Note:** The order "core -> queue -> max" surprises almost every team: threads beyond `corePoolSize` are created **only when the queue is full**. A pool configured as `core=10, max=100, queue=10_000` behaves like a 10-thread pool with a 10,000-deep waiting room - under a moderate burst, latency climbs while 90 threads are never created. If you want the pool to grow before tasks wait, use `core == max` (optionally with `allowCoreThreadTimeOut(true)` so idle threads still shrink), or a small queue. Chapter 19.4 shows sizing options.
+
 ## 9.3 Thread Pool Types (Executors Factory Methods)
 
 ### Choosing the Right Thread Pool Type
@@ -148,6 +150,45 @@ ExecutorService single = Executors.newSingleThreadExecutor();
 // If thread dies, a new one is created automatically
 ```
 
+> **Architect's Note: per-key ordering without a global bottleneck.** Real systems rarely need *global* ordering; they need ordering **per entity** (all events for order 42 in sequence, different orders in parallel). One single-thread executor serializes everything; a pool loses ordering. The standard answer is a set of single-thread lanes selected by key hash - the same idea as Kafka partitions:
+
+```java
+public final class KeyOrderedExecutor implements AutoCloseable {
+    private final ExecutorService[] lanes;
+
+    public KeyOrderedExecutor(int laneCount, int queuePerLane, String name) {
+        lanes = new ExecutorService[laneCount];
+        for (int i = 0; i < laneCount; i++) {
+            lanes[i] = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+                    new ArrayBlockingQueue<>(queuePerLane),            // bounded per lane
+                    Thread.ofPlatform().name(name + "-lane-" + i).factory(),
+                    new ThreadPoolExecutor.AbortPolicy());
+        }
+    }
+
+    public CompletableFuture<Void> submit(Object key, Runnable task) {
+        int lane = Math.floorMod(key.hashCode(), lanes.length);
+        return CompletableFuture.runAsync(task, lanes[lane]);  // same key -> same lane
+    }
+
+    @Override public void close() {
+        for (ExecutorService lane : lanes) lane.shutdown();
+        // await termination with a bounded timeout in real code (Chapter 23)
+    }
+}
+```
+
+```
+Properties and trade-offs:
+  [Y] Events for the same key execute strictly in submission order
+  [Y] Different keys run in parallel (up to laneCount)
+  [N] A hot key (or a slow task) stalls every other key hashed to its lane
+      (head-of-line blocking) -> monitor per-lane queue depth
+  [N] Changing laneCount re-maps keys: drain all lanes before resizing
+  [N] Ordering only within one JVM -- across replicas you need partitioned input
+      (e.g. Kafka keyed by entity ID)
+```
+
 ### ScheduledThreadPool
 ```java
 ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(5);
@@ -161,6 +202,8 @@ scheduler.scheduleAtFixedRate(() -> collectMetrics(), 0, 10, TimeUnit.SECONDS);
 // Fixed-delay: wait N seconds AFTER previous execution completes
 scheduler.scheduleWithFixedDelay(() -> syncData(), 0, 30, TimeUnit.SECONDS);
 ```
+
+> **Production Insight:** If a periodic task scheduled with `scheduleAtFixedRate` or `scheduleWithFixedDelay` throws an exception, **all subsequent executions are silently suppressed** - the job simply stops running, and nothing is logged unless you inspect the returned `ScheduledFuture`. Wrap every periodic task body in `try { ... } catch (Exception e) { log + metric }`. Also, `ScheduledThreadPoolExecutor` uses an unbounded delay queue and a fixed core size: long-running tasks delay other scheduled tasks, so keep scheduled bodies short and hand heavy work to a separate bounded executor.
 
 ## 9.4 Production Thread Pool Configuration
 
@@ -221,6 +264,12 @@ public class ExecutorConfig {
 }
 ```
 
+> **Architect's Note:** A few production details worth knowing about this configuration:
+> - Spring **infers a destroy method** for `@Bean` methods: if the returned object has a public `close()` or `shutdown()` method, Spring calls it on context close. For an `ExecutorService` that means `shutdown()` (or on JDK 19+, potentially `close()`, which *waits* for tasks) is already called for you - make the behaviour explicit with `@Bean(destroyMethod = "...")` or a `SmartLifecycle` so you control the drain timeout (Chapter 23).
+> - The `@PreDestroy` above awaits only `ioExecutor`; `cpuExecutor` is shut down but never awaited, and `Thread.currentThread().interrupt()` is not restored in the catch block.
+> - Thread names built from `Thread.activeCount()` are not unique and can repeat; use a per-factory `AtomicInteger` or `Thread.ofPlatform().name("cpu-worker-", 0).factory()` (Java 21).
+> - Prefer Spring's `ThreadPoolTaskExecutor` for application pools: it integrates with the context lifecycle, `TaskDecorator` (context propagation, Chapter 21) and Actuator metrics.
+
 ### Thread Pool Sizing Guidelines
 
 | Workload | Formula | Rationale |
@@ -229,6 +278,8 @@ public class ExecutorConfig {
 | **IO-bound** | `cores × 2` to `cores × 10` | Threads are mostly waiting on IO |
 | **Mixed** | `cores × (1 + wait_time/compute_time)` | Balance CPU usage |
 | **Web server** | `100-400` (Tomcat default: 200) | Most time waiting on DB/network |
+
+> **Architect's Note:** These formulas are starting points. In production, derive sizes from measured traffic with Little's Law (`threads in use = arrival rate x time per task`), add headroom so peak utilization stays around 60-75%, and then check the *downstream*: a 200-thread pool in front of a 20-connection database pool simply moves the queue into HikariCP. Chapter 19 walks through complete worked examples.
 
 ### Rejection Policies — What Happens When Pool and Queue Are Full
 
@@ -279,6 +330,8 @@ public class MonitoredRejectionPolicy implements RejectedExecutionHandler {
 }
 ```
 
+> **Production Insight:** "CallerRunsPolicy is recommended" depends entirely on *who the caller is*. If the submitter is a batch loop, slowing it down is exactly right. If the submitter is a Tomcat request thread, a full pool turns into slow responses on unrelated endpoints; if it is a Kafka listener thread, long caller-run tasks can exceed `max.poll.interval.ms` and trigger a consumer-group rebalance storm (Chapter 27, Case Study 5). Also beware `@Async` methods returning `void`: with `AbortPolicy`, the `RejectedExecutionException` is thrown to the caller of the proxy - make sure something catches, counts and alerts on it.
+
 ### Thread Pool Monitoring with Micrometer (Production Essential)
 
 ```java
@@ -308,6 +361,8 @@ public class ThreadPoolMetrics {
 // └─ completed task rate dropping → possible deadlock or slow tasks
 ```
 
+> **Production Insight:** Instead of hand-written gauges, Micrometer's `ExecutorServiceMetrics.monitor(registry, executor, "io")` registers a consistent set of meters (`executor.active`, `executor.queued`, `executor.pool.size`, `executor.completed`, plus `executor` and `executor.idle` timers for execution time and queue wait). Use the *returned* wrapped executor so task timing is captured. The single most useful signal is queue wait time (`executor.idle`): it rises before latency SLOs break and tells you whether the problem is "not enough threads" or "tasks got slower" (Chapter 24).
+
 ### Virtual Threads (Java 21+) and the Future of Executors
 
 ```java
@@ -333,6 +388,8 @@ When to switch to virtual threads:
   ✗ Code using synchronized heavily (virtual threads pin to carrier)
      → Migrate synchronized → ReentrantLock before using virtual threads
 ```
+
+> **Architect's Note:** Two qualifications to the checklist above. First, pinning inside `synchronized` was removed in **JDK 24** (JEP 491); on JDK 21-23 it is real, on 24+ it is mostly gone (native frames still pin). Second, "no need to size the pool" is true for *threads* but dangerous for *resources*: a platform pool of 200 was silently limiting concurrent DB queries and partner calls to 200. With a virtual-thread-per-task executor, that limit disappears, so every scarce downstream needs an explicit limit (connection pool with short timeout, `Semaphore`, bulkhead). See Chapter 22.
 
 ---
 
@@ -411,6 +468,8 @@ CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
 });
 ```
 
+> **Architect's Note:** Treat the single-argument `supplyAsync(supplier)` / `runAsync(runnable)` as banned in application code. The default executor is `ForkJoinPool.commonPool()` (parallelism `cores - 1`), shared with parallel streams and every library in the JVM; blocking work there starves everyone. Worse, the behaviour depends on the container size: when common-pool parallelism is 1 or less (e.g. a 2-vCPU pod), `CompletableFuture` falls back to creating **a new thread per task**. The same code therefore starves on 4 cores and creates unbounded threads on 2. Enforce an explicit executor with a static-analysis rule (ArchUnit, Error Prone, Sonar).
+
 ## 10.3 Transformation and Chaining
 
 ### thenApply – Transform result (like map)
@@ -485,6 +544,8 @@ CompletableFuture<Object> fastest = CompletableFuture.anyOf(
 String result = (String) fastest.join(); // Fastest mirror wins
 ```
 
+> **Architect's Note:** Know the failure semantics of both combinators. `allOf` completes only when **every** future has completed - if one fails after 50 ms and another hangs for 30 s, you learn about the failure after 30 s. For request paths you usually want fail-fast plus cancellation of siblings (Chapter 20.5). `anyOf` completes with the first future to complete **either way** - including the first *failure* - so a mirror that fails fast beats a healthy mirror that answers in 80 ms. If you want "first successful", build it explicitly and cancel the losers.
+
 ## 10.5 Exception Handling
 
 ### exceptionally – Handle exceptions
@@ -520,6 +581,20 @@ CompletableFuture.supplyAsync(() -> processPayment(order))
         }
     });
 ```
+
+> **Production Insight:** In dependent stages, the exception you receive is usually **wrapped in a `CompletionException`** (and `join()` throws `CompletionException`, while `get()` throws `ExecutionException`). Code such as `exceptionally(ex -> ex instanceof TimeoutException ? fallback : rethrow)` silently fails to match because `ex` is a `CompletionException` whose *cause* is the `TimeoutException`. Unwrap before deciding:
+>
+> ```java
+> static Throwable unwrap(Throwable t) {
+>     while ((t instanceof CompletionException || t instanceof ExecutionException)
+>             && t.getCause() != null) {
+>         t = t.getCause();
+>     }
+>     return t;
+> }
+> ```
+>
+> Also note that `whenComplete` does **not** recover: the returned future still completes exceptionally. Use `handle` or `exceptionally` when you mean to substitute a value.
 
 ## 10.6 Full Production Example: Microservice Aggregation
 
@@ -589,6 +664,8 @@ CompletableFuture<UserProfile> profile = CompletableFuture
     });
 ```
 
+> **Architect's Note:** `orTimeout` and `completeOnTimeout` complete the *future*; they do **not** stop the *work*. The task keeps running on `ioExecutor`, holding a thread (and perhaps a DB connection) until the underlying call returns. Under a hung dependency, every timed-out request leaves a zombie task behind, the pool saturates, and the outage looks like "pool too small". Also, `cancel(true)` on a `CompletableFuture` ignores the interrupt flag and does not interrupt the worker. Always pair future-level timeouts with **IO-level timeouts** (HTTP client request timeout, JDBC query timeout) that actually release the thread. Note too that in the production pattern above, `completeOnTimeout` substitutes a value *before* `whenComplete`, so the timeout case is never logged as a failure - record timeouts explicitly if you need to see them. Details in Chapter 20.4.
+
 ### CompletableFuture Anti-Patterns
 
 ```java
@@ -620,6 +697,8 @@ thenApplyAsync(fn, executor)  // Runs fn on custom executor ← PREFER THIS
 // In production, always use the *Async variant with a custom executor
 // to avoid unpredictable thread behavior
 ```
+
+> **Architect's Note:** Precisely: a non-async stage (`thenApply`, `thenAccept`, ...) runs on whichever thread *completes* the previous stage - or, if the previous stage is already complete when you attach it, **on the thread that attaches it** (often your request thread). That is usually fine for cheap transformations and it avoids a thread hop. The danger is attaching expensive or blocking callbacks to futures completed by special threads: an HTTP client's selector thread, a Netty event loop, or the scheduler thread that fires `orTimeout`. Blocking there stalls every other connection or timeout in the JVM. Rule: cheap pure transformations -> non-async variant; anything that blocks or is CPU-heavy -> `*Async(fn, executor)`.
 
 ---
 
@@ -676,6 +755,8 @@ Thread 1 queue:  [Task-A] [Task-B] [Task-C]
 Thread 2 queue:  [Task-G]                        ← Stolen from Thread 3!
 Thread 3 queue:  [Task-E] [Task-F]               ← Task-G removed from tail
 ```
+
+> **Architect's Note:** `ForkJoinPool.commonPool()` is a JVM-wide shared resource: parallel streams, default `CompletableFuture` async stages, some library internals and (indirectly) other teams' code all use it. In a web service it should be treated like the CPU itself - reserved for short, non-blocking, CPU-bound work. If a module needs Fork/Join for heavy computation, give it a dedicated `ForkJoinPool` with an explicit parallelism and lifecycle, so that a large batch computation cannot add latency to unrelated request handling.
 
 ## 11.2 RecursiveTask Example: Parallel Sum
 
@@ -896,6 +977,10 @@ List<ApiResponse> results = customPool.submit(() ->
 
 customPool.shutdown();
 ```
+
+> **Architect's Note:** Running a parallel stream inside `customPool.submit(...)` works because stream tasks fork into the pool of the calling worker thread - but this is an **implementation behaviour, not a documented contract** of the Stream API. It is acceptable for CPU-bound work with a long-lived, shared custom pool. It is a poor fit for IO: creating a pool per call (as above) costs thread creation every time, and the parallelism of a stream over IO is still governed by Fork/Join splitting, not by your downstream's capacity. For IO fan-out, use an executor sized for the downstream (or virtual threads plus a `Semaphore`) and plain `CompletableFuture`s.
+>
+> In request-serving code, parallel streams are rarely a win at all: 200 concurrent requests each running a parallel stream compete for the same `cores - 1` common-pool workers, so per-request latency barely improves while tail latency becomes unpredictable. Reserve parallel streams for batch jobs and offline computation.
 
 ### Guidelines
 

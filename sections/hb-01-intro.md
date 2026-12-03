@@ -31,10 +31,23 @@
 19. Common Performance Problems
 20. Real Production Scenario
 21. Microservices Data Strategy
-22. Design Patterns Used
-23. Best Practices
-24. Interview Questions (100+)
-25. Coding Exercises (20)
+22. Build It Yourself -- User Management with JPA
+23. Persistence Context -- The Heart of Hibernate
+24. persist, merge, save -- Saving Entities Correctly
+25. Proxies and Lazy Loading -- How It Really Works
+26. Identifiers, equals() and hashCode()
+27. Writing Data Fast -- Batching and Bulk Work
+28. Locking and Concurrency -- Stopping Lost Updates
+29. Fetching Mastery -- Getting Exactly the Data You Need
+30. Inheritance Mapping -- Which Strategy and What SQL You Get
+31. Useful Modern Hibernate Features
+32. Running Hibernate in Production
+33. Common Hibernate Exceptions -- What They Mean and How to Fix
+34. Quick Revision -- Hibernate in 30 Lines
+35. Design Patterns Used
+36. Best Practices
+37. Interview Questions (100+)
+38. Coding Exercises (20)
 
 ---
 

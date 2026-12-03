@@ -57,6 +57,8 @@ List<String> names = employees.stream()
     .collect(Collectors.toList());
 ```
 
+> **Architect's Note:** Java 8 did not make Java a functional language. It added functional *idioms* to an object-oriented, mutable-by-default platform. In production code the gain is **not** fewer lines. It is that intent ("filter, transform, aggregate") becomes visible and that each step can be tested in isolation. The Java 8 features also form one family: lambdas, functional interfaces, streams, `Optional`, default methods, `java.time` and `CompletableFuture` were all designed together. Parts 12-16 cover the members that are not streams.
+
 ## 1.3 Imperative vs Declarative Programming
 
 ### Side-by-Side Comparison
@@ -131,6 +133,25 @@ employees.stream()
 // employees.stream().filter(e -> e.getSalary() > threshold);
 ```
 
+> **Architect's Note:** "Effectively final" applies to the **variable**, not the object it points to. A lambda can still call `list.add(...)` on a captured `ArrayList`, and this is exactly how race conditions get into parallel streams. Treat captured objects as read-only. For what the compiler generates (`invokedynamic`, capturing vs non-capturing lambdas) and why lambdas leak memory less often than anonymous classes, see **Part 13: Lambdas Under the Hood**.
+
+### Pure vs Impure Functions in a Service Class
+
+```java
+// Pure: output depends only on input, no I/O, no mutation -> trivially unit-testable, safe in parallel
+static BigDecimal applyDiscount(BigDecimal price, BigDecimal pct) {
+    return price.subtract(price.multiply(pct)).setScale(2, RoundingMode.HALF_UP);
+}
+
+// Impure: reads the clock and a repository -> keep these at the edges of the pipeline
+BigDecimal currentPrice(long productId) {
+    Product p = productRepository.findById(productId).orElseThrow();
+    return p.isOnSale(Instant.now(clock)) ? applyDiscount(p.price(), p.salePct()) : p.price();
+}
+```
+
+> **Production Insight:** The practical architecture rule is **"functional core, imperative shell"**. Keep calculations (pricing, validation, mapping, aggregation) pure, and push I/O (DB, HTTP, clock, messaging) to the outer layer. Pure functions do not need mocks in tests, can be replayed with production data during incident analysis, and are safe to run in parallel.
+
 ## 1.5 Benefits in Real Systems
 
 | Benefit | How It Helps |
@@ -141,6 +162,17 @@ employees.stream()
 | **Composability** | Chain operations easily: filter -> map -> sort -> collect |
 | **Testability** | Pure functions are trivially testable |
 | **Maintainability** | Declarative code is easier to understand and modify |
+
+> **Architect's Note:** Two rows in this table need a caveat in production. **Parallelism is not "free".** `parallelStream()` runs on the JVM-wide `ForkJoinPool.commonPool()`. In a web service this is usually a liability (see Part 23.1). **Readability** is also gained only up to a point: a 12-step pipeline with nested lambdas is harder to debug than a loop. Benefits you can actually count on are fewer mutable temporaries, better composability, and pure steps that are easy to test.
+
+### Trade-offs at a Glance
+
+| Concern | Functional style helps | Functional style hurts |
+|---|---|---|
+| Debugging | Small pure steps can be tested in isolation | Stack traces full of `lambda$x$0` and pipeline frames |
+| Performance | Laziness and short-circuiting avoid wasted work | Boxing, per-pipeline overhead on tiny collections |
+| Error handling | `Optional` / `Result` make failure explicit | Checked exceptions do not fit the standard interfaces |
+| Team onboarding | Common vocabulary (map / filter / reduce) | Over-clever one-liners and nested collectors |
 
 ## 1.6 Real-World Use Cases
 
@@ -165,6 +197,8 @@ employees.stream()
    Raw configs -> Validate -> Filter active -> Convert to runtime objects
    Example: Process feature flags from config server
 ```
+
+> **Architect's Note:** For each of these pipelines, ask **where the data lives**. Streams process data that is *already in the JVM heap*. If the source is a database, filtering, grouping and sorting usually belong in SQL (`WHERE`, `GROUP BY`, `ORDER BY ... LIMIT`), and streams should shape the much smaller result. "Load everything, then stream" is the most common cause of OOMs in reporting code (see Part 23.4).
 
 ---
 
@@ -199,6 +233,8 @@ Stream Characteristics:
   5. CONSUMABLE        -> A stream can only be traversed once; create a new one to re-traverse
   6. PIPELINE          -> Operations are chained into a pipeline: source -> intermediate -> terminal
 ```
+
+> **Architect's Note:** Because a stream is **single-use** and may hold resources (files, JDBC cursors), avoid returning `Stream<T>` from service or repository APIs that cross layer boundaries. The caller would not know whether to close it or whether it was already consumed. Return `List<T>`, `Page<T>` or `Slice<T>`. Return a `Stream` only when you deliberately want lazy, resource-backed iteration, and then document that the caller must close it with try-with-resources (see Part 21).
 
 ## 2.2 Why Streams are Used
 
@@ -302,6 +338,21 @@ List<String> result = stream.collect(Collectors.toList());
 //   Mapping: David
 ```
 
+> **Production Insight:** Laziness has a consequence that surprises many teams: **the library is allowed to skip calling your lambdas** when it can compute the result another way. Since Java 9, `list.stream().map(this::audit).count()` returns `list.size()` *without calling `audit`*, because the pipeline is `SIZED` and `map` does not change the count. Code that relied on side effects inside `map`/`peek` broke after JDK upgrades. Rule: **intermediate operations must be side-effect free**. Put the side effects in `forEach` or, better, outside the stream. See Part 17.3.
+
+### Laziness and Deferred Exceptions
+
+```java
+Stream<Order> pending = orderRepository.findAll().stream()   // DB query runs HERE (eagerly)
+    .filter(o -> o.getStatus() == Status.PENDING)            // nothing runs yet
+    .map(this::enrich);                                      // nothing runs yet; enrich may throw
+
+// ... 40 lines later, maybe in another method ...
+List<Order> result = pending.toList();   // enrich() exceptions surface HERE, far from where the pipeline was built
+```
+
+> **Architect's Note:** Keep the pipeline definition and its terminal operation **in the same method**. A stream passed around half-built defers both execution and exceptions to a place that has no context for them, and the stack trace then points at the terminal operation, not at the business step.
+
 ## 2.5 Stream Pipeline Architecture
 
 ### Pipeline Structure
@@ -344,5 +395,15 @@ List<String> result1 = stream.collect(Collectors.toList());
 // Solution: Create a new stream
 long count = names.stream().filter(n -> n.length() > 3).count();
 ```
+
+```java
+// Reusable pipeline DEFINITION: a Supplier<Stream<T>> creates a fresh stream on every call
+Supplier<Stream<String>> longNames = () -> names.stream().filter(n -> n.length() > 3);
+
+List<String> list = longNames.get().toList();
+long total = longNames.get().count();
+```
+
+> **Architect's Note:** If you need *several results from one pass* (count + list + max), do not stream the source several times, especially when it is expensive (a file, a DB cursor, a remote page source). Use one collector that computes everything: `Collectors.teeing` (Java 12), `summarizingInt`, or a custom collector (Part 17.6). A `Supplier<Stream<T>>` re-reads the source on every call, which is fine for in-memory lists and wrong for I/O sources.
 
 ---

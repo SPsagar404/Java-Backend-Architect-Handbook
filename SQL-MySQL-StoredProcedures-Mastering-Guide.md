@@ -2,26 +2,36 @@
 pdf_options:
   format: A4
   margin:
-    top: 20mm
-    bottom: 20mm
-    left: 15mm
-    right: 15mm
+    top: 12mm
+    bottom: 12mm
+    left: 11mm
+    right: 11mm
+  printBackground: true
 ---
 
 <style>
-body { font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 11pt; line-height: 1.6; }
-h1 { page-break-before: always; color: #1a237e; border-bottom: 2px solid #1a237e; padding-bottom: 8px; }
-h1:first-of-type { page-break-before: avoid; }
-h2 { color: #283593; margin-top: 20px; }
-h3 { color: #3949ab; }
-code { font-family: 'Consolas', 'Courier New', monospace; font-size: 9pt; }
-pre { background: #f5f5f5; border: 1px solid #e0e0e0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 9pt; line-height: 1.4; }
+body { font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 9.5pt; line-height: 1.42; color: #1f2328; }
+p, ul, ol { margin: 4px 0 6px; }
+li { margin: 1px 0; }
+h1 { color: #1a237e; border-bottom: 2px solid #1a237e; padding-bottom: 4px; margin: 18px 0 8px; font-size: 17pt; break-after: avoid; }
+h2 { color: #283593; margin: 14px 0 6px; font-size: 13pt; break-after: avoid; }
+h3 { color: #3949ab; margin: 10px 0 4px; font-size: 11pt; break-after: avoid; }
+h4 { color: #5c6bc0; margin: 8px 0 3px; font-size: 10pt; break-after: avoid; }
+code { font-family: 'Consolas', 'Courier New', monospace; font-size: 8.2pt; }
+pre { background: #f6f8fa; border: 1px solid #e0e0e0; border-radius: 4px; padding: 6px 9px; margin: 6px 0; overflow-x: auto; font-size: 8pt; line-height: 1.3; white-space: pre-wrap; }
 pre code { font-family: 'Consolas', 'Courier New', monospace; }
-table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 10pt; }
-th { background: #1a237e; color: white; padding: 8px 12px; text-align: left; }
-td { border: 1px solid #e0e0e0; padding: 6px 12px; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 8.6pt; }
+th { background: #1a237e; color: white; padding: 4px 7px; text-align: left; }
+td { border: 1px solid #e0e0e0; padding: 3px 7px; vertical-align: top; }
+tr { break-inside: avoid; }
 tr:nth-child(even) { background: #f5f5f5; }
-blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 8px 16px; }
+blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 4px 12px; margin: 6px 0; }
+hr { border: 0; border-top: 1px solid #ddd; margin: 8px 0; }
+pre, .markdown-body pre { padding: 6px 9px !important; margin: 6px 0 !important; border-radius: 4px !important; }
+pre code, pre code.hljs, .hljs { padding: 0 !important; background: transparent !important; font-size: 8pt !important; }
+:not(pre) > code { padding: 0 3px !important; font-size: 8.2pt !important; }
+table th, table td { padding: 3px 7px !important; }
+.markdown-body, body { max-width: none !important; }
 </style>
 
 # Mastering SQL, MySQL & Stored Procedures -- Architecture, Optimization, and Enterprise Usage Guide
@@ -51,8 +61,21 @@ blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 8px 1
 13. Stored Procedure Production Examples
 14. Database Performance Tuning
 15. Common Production Issues
-16. Interview Questions (100+)
-17. Hands-on SQL Exercises (30)
+16. Build It Yourself -- E-Commerce Database
+17. How MySQL Stores and Finds Your Data (InnoDB Internals)
+18. Indexing in Depth -- Designing the Right Index
+19. Reading EXPLAIN Like a Pro
+20. Joins, Subqueries and Query Rewriting
+21. Locking and MVCC in Depth
+22. Transactions in Practice
+23. Data Types and Schema Design Rules
+24. Advanced SQL Patterns You Will Actually Use
+25. Scaling MySQL -- Replication, Partitioning and Sharding
+26. Online Schema Changes and Migrations
+27. Backup, Recovery and Security
+28. Production Playbook and Quick Revision
+29. Interview Questions (100+)
+30. Hands-on SQL Exercises (30)
 
 ---
 
@@ -2696,7 +2719,942 @@ public class OrderProcedureRepository {
 
 
 
-# Part 16: SQL Interview Questions (100+)
+# Part 17: How MySQL Stores and Finds Your Data (InnoDB Internals)
+
+> **In one line:** InnoDB stores every table **as a B+ tree ordered by the primary key**, reads and writes in 16 KB pages through an in-memory **buffer pool**, and protects commits with the **redo log**. Understand this and indexing, locking and performance all make sense.
+
+## 17.1 Simple Picture: A Library
+
+- The **clustered index** (primary key) is the bookshelf itself: books (rows) are physically arranged by their number.
+- A **secondary index** is the card catalogue: it lists "author -> book number". To get the book, you find the card, then walk to the shelf (a second lookup).
+- The **buffer pool** is the reading table: pages you used recently stay on the table, so you do not walk to the shelves (disk) again.
+
+## 17.2 The Clustered Index (Primary Key)
+
+```
+                      [ root page: 1 | 5000 | 9000 ]
+                     /              |               \
+        [ 1 | 2500 ]         [ 5000 | 7000 ]       [ 9000 | ... ]       <- internal pages (keys only)
+         /       \             /        \
+ [rows 1..2499] [rows 2500..4999] ...                                   <- leaf pages hold FULL ROWS
+      <-> linked list between leaf pages (fast range scans)
+```
+
+- Leaf pages contain the **whole row**. So a lookup by primary key goes straight to the data: 3-4 page reads even for hundreds of millions of rows.
+- Rows are stored **in primary key order**. Inserting random keys (random UUIDs) splits pages all over the tree -> slower inserts, fragmented, bigger tables. Sequential keys (AUTO_INCREMENT, time-ordered UUIDs) append at the end.
+- No primary key defined? InnoDB uses the first `NOT NULL UNIQUE` index, or creates a hidden 6-byte row ID. **Always define a primary key.**
+
+## 17.3 Secondary Indexes and the "Double Lookup"
+
+```sql
+CREATE INDEX idx_orders_customer ON orders (customer_id);
+SELECT id, status, total FROM orders WHERE customer_id = 42;
+```
+
+```
+ idx_orders_customer leaf:  (customer_id=42, id=1001) (42, 1007) (42, 1310) ...
+                                     |                   |
+                                     v                   v
+ clustered index:            row 1001 {status,total}  row 1007 {...}      <- one extra lookup PER ROW
+```
+
+- A secondary index stores **index columns + the primary key**. Every match needs a second lookup into the clustered index ("bookmark lookup").
+- For 3 rows that is nothing. For 300,000 rows, MySQL may decide a **full table scan is cheaper** -- and ignore your index.
+- **Covering index:** if the index already contains every column the query needs, no second lookup happens (`Extra: Using index`).
+
+```sql
+CREATE INDEX idx_orders_cust_status_total ON orders (customer_id, status, total);
+-- Now the query above is answered from the index alone (id is included automatically).
+```
+
+- A long primary key makes **every** secondary index bigger (each entry copies the PK). Another reason to prefer `BIGINT` over `VARCHAR(255)` primary keys.
+
+## 17.4 Buffer Pool -- Why "Hot" Queries Are Fast
+
+- InnoDB never reads a single row from disk; it reads the whole **16 KB page** into the buffer pool.
+- Pages stay in memory (LRU with a "young/old" split so one big scan does not push out hot pages).
+- On a dedicated DB server give the buffer pool **~70-80% of RAM** (`innodb_buffer_pool_size`).
+- **Health check:** buffer pool hit ratio should be > 99% for OLTP workloads. If your working set (hot data + indexes) does not fit, every query becomes a disk read.
+
+## 17.5 What Happens When You COMMIT
+
+```
+ UPDATE accounts SET balance = balance - 100 WHERE id = 7;
+   1. Page with row 7 is loaded into the buffer pool (if not already there)
+   2. Old version written to the UNDO log            -> for rollback and MVCC readers
+   3. Row changed in memory (page is now "dirty")
+   4. Change described in the REDO log buffer
+ COMMIT;
+   5. Redo log flushed to disk (fsync)                -> commit is now DURABLE
+   6. Binary log written (for replication / point-in-time recovery)
+   7. Dirty page written to the data file LATER by background flushing (checkpointing)
+```
+
+| Log | Purpose | Simple picture |
+|---|---|---|
+| **Redo log** | Crash recovery: replay committed changes not yet in data files | Shop's daily receipt roll |
+| **Undo log** | Rollback + old row versions for consistent reads (MVCC) | "Before" photos |
+| **Binary log (binlog)** | Replication and point-in-time recovery | Copy of all changes for others |
+
+**Why this is fast:** writing sequentially to the redo log is much cheaper than writing random data pages. The data pages are flushed in the background.
+
+**Durability settings:** `innodb_flush_log_at_trx_commit=1` and `sync_binlog=1` (defaults) = no committed transaction lost on crash. Changing them to 0/2 is faster but can lose the last second of commits -- only for data you can rebuild.
+
+**Remember:** Primary key = physical order of the table. Secondary index = card catalogue + extra lookup. Memory (buffer pool) decides whether your queries touch disk.
+
+---
+
+# Part 18: Indexing in Depth -- Designing the Right Index
+
+> **In one line:** A good index matches **how the query filters and sorts**: equality columns first, then the range or sort column. One well-designed composite index often beats five single-column indexes.
+
+## 18.1 The Leftmost Prefix Rule (With a Phone Book)
+
+A phone book is sorted by **(last_name, first_name)**. You can quickly find:
+- everyone named "Sharma" (first column),
+- "Sharma, Ravi" (both columns).
+You **cannot** quickly find everyone named "Ravi" -- first names are scattered across the whole book.
+
+```sql
+CREATE INDEX idx ON orders (customer_id, status, created_at);
+```
+
+| Query `WHERE` | Uses index? | Why |
+|---|---|---|
+| `customer_id = 42` | Yes | Leftmost column |
+| `customer_id = 42 AND status = 'PAID'` | Yes, both columns | Prefix |
+| `customer_id = 42 AND status = 'PAID' AND created_at > '2025-01-01'` | Yes, all three | Equality, equality, range |
+| `customer_id = 42 ORDER BY created_at` | Partly: filter yes, sort needs `status` fixed | Gap in the middle |
+| `status = 'PAID'` | No (or full index scan) | Leftmost column missing |
+| `customer_id > 40 AND status = 'PAID'` | Only `customer_id` range | **After a range, later columns cannot be used to seek** |
+
+## 18.2 The Design Recipe: Equality -> Sort/Range
+
+For this query:
+
+```sql
+SELECT id, total, created_at FROM orders
+WHERE customer_id = ? AND status = 'PAID'
+ORDER BY created_at DESC
+LIMIT 20;
+```
+
+Best index: `(customer_id, status, created_at)`.
+- Equality columns (`customer_id`, `status`) first -> MySQL jumps to the exact slice.
+- `created_at` next -> rows in that slice are already sorted -> **no filesort**, and `LIMIT 20` stops after 20 rows.
+- Add `total` at the end to make it **covering**: `(customer_id, status, created_at, total)`.
+
+## 18.3 Selectivity and Cardinality
+
+- **Selectivity** = how much a condition narrows the rows. `email = ?` (1 row) is very selective; `is_active = 1` (90% of rows) is not.
+- An index on a low-selectivity column alone rarely helps -- reading 90% of rows via an index is slower than a scan.
+- But low-selectivity columns are fine **inside** a composite index after a selective column, or when you look for the rare value (`status = 'FAILED'` when only 0.1% fail).
+- MySQL decides using **statistics** (`SHOW INDEX` -> Cardinality). Stale statistics cause bad plans: run `ANALYZE TABLE orders;` after big data changes. For skewed non-indexed columns, MySQL 8 supports **histograms**: `ANALYZE TABLE orders UPDATE HISTOGRAM ON status;`
+
+## 18.4 Sargable Queries -- Let the Index Work
+
+"Sargable" = written so the index **can** be used. Never wrap the indexed column in a function or calculation.
+
+| Not sargable (full scan) | Sargable rewrite |
+|---|---|
+| `WHERE YEAR(created_at) = 2025` | `WHERE created_at >= '2025-01-01' AND created_at < '2026-01-01'` |
+| `WHERE DATE(created_at) = '2025-03-14'` | `WHERE created_at >= '2025-03-14' AND created_at < '2025-03-15'` |
+| `WHERE price * 1.18 > 1000` | `WHERE price > 1000 / 1.18` |
+| `WHERE LOWER(email) = 'a@b.com'` | Store normalised email, or a **functional index** (MySQL 8.0.13+): `CREATE INDEX ix ON users ((LOWER(email)));` |
+| `WHERE phone = 9876543210` (phone is VARCHAR) | `WHERE phone = '9876543210'` -- type mismatch forces conversion on every row |
+| `WHERE name LIKE '%kumar'` | Leading wildcard cannot use B-tree; use FULLTEXT or a search engine |
+| `WHERE a = 1 OR b = 2` | Separate indexes on a and b + `UNION`, or rely on index merge |
+
+## 18.5 Useful MySQL 8 Index Features
+
+| Feature | Use |
+|---|---|
+| **Invisible index** `ALTER TABLE t ALTER INDEX ix INVISIBLE;` | Test dropping an index safely: the optimizer ignores it but it is still maintained; make it VISIBLE again instantly if queries get slow |
+| **Descending index** `(created_at DESC)` | Mixed sort orders like `ORDER BY a ASC, b DESC` without filesort |
+| **Functional index** | Index an expression (`LOWER(email)`, JSON value) |
+| **Index Condition Pushdown** (`Using index condition`) | Filters later index columns inside the storage engine before fetching rows |
+| **Prefix index** `(url(100))` | Index long strings cheaply (cannot be covering, less selective) |
+
+## 18.6 How Many Indexes Are Too Many?
+
+Every index:
+- Slows every `INSERT`, and every `UPDATE`/`DELETE` that touches its columns.
+- Uses buffer pool memory (competing with data).
+- Must be considered by the optimizer.
+
+**Practical rules:** design indexes from the **top queries** (by total time), not by guessing; remove duplicates (`(a)` is redundant if `(a, b)` exists); find unused ones with `sys.schema_unused_indexes`; a typical OLTP table has 3-6 indexes.
+
+**Remember:** Equality first, then range/sort, then extra columns for covering. Keep queries sargable. Measure with EXPLAIN, do not guess.
+
+---
+
+# Part 19: Reading EXPLAIN Like a Pro
+
+> **In one line:** `EXPLAIN` shows the **plan** MySQL will use; `EXPLAIN ANALYZE` actually runs the query and shows **real** row counts and time. Read the `type`, `key`, `rows` and `Extra` columns first.
+
+## 19.1 The Columns That Matter
+
+| Column | Question it answers |
+|---|---|
+| `type` | **How** is the table accessed? (see ladder below) |
+| `possible_keys` / `key` | Which indexes could be used / which one **was** chosen |
+| `key_len` | How many bytes of the index are used -> how many columns of a composite index |
+| `rows` | Estimated rows to examine (estimate, not exact) |
+| `filtered` | % of examined rows that survive the WHERE |
+| `Extra` | Important details: covering, filesort, temporary table... |
+
+## 19.2 The `type` Ladder (Best to Worst)
+
+```
+ system / const   one row by primary key or unique key           WHERE id = 5
+ eq_ref           one row per joined row via PK/unique             JOIN customers c ON c.id = o.customer_id
+ ref              several rows via non-unique index equality       WHERE customer_id = 42
+ range            index range                                       WHERE created_at BETWEEN ... / IN (...)
+ index            FULL scan of an index (better than ALL only if covering)
+ ALL              FULL TABLE SCAN                                    <- investigate on big tables
+```
+
+## 19.3 The `Extra` Values You Must Know
+
+| Extra | Meaning | Good or bad? |
+|---|---|---|
+| `Using index` | Covering index -- no table lookup | Good |
+| `Using where` | Rows filtered after reading | Normal; bad if `rows` is huge |
+| `Using index condition` | Index Condition Pushdown | Good |
+| `Using filesort` | Extra sort step (memory or disk) | Bad on large results -- fix with index order |
+| `Using temporary` | Temporary table (GROUP BY / DISTINCT / UNION) | Bad on large results |
+| `Using join buffer (hash join)` | No usable index for the join | Often a missing index on the join column |
+| `Select tables optimized away` | Answered from index metadata (e.g. `MIN(id)`) | Great |
+
+## 19.4 Worked Example: From 4 Seconds to 3 Milliseconds
+
+```sql
+EXPLAIN SELECT id, total FROM orders
+WHERE customer_id = 42 AND status = 'PAID'
+ORDER BY created_at DESC LIMIT 20;
+```
+
+**Before** (only an index on `status`):
+```
+ type: ref   key: idx_status   rows: 2,400,000   Extra: Using where; Using filesort
+```
+Reads 2.4 million PAID orders, filters by customer, sorts them all, returns 20.
+
+**After** `CREATE INDEX idx_cust_status_created ON orders (customer_id, status, created_at, total);`
+```
+ type: ref   key: idx_cust_status_created   rows: 20   Extra: Backward index scan; Using index
+```
+Jumps to customer 42 + PAID, reads 20 entries already sorted, covering. Done.
+
+## 19.5 EXPLAIN ANALYZE (MySQL 8.0.18+)
+
+```sql
+EXPLAIN ANALYZE SELECT ...;
+-> Limit: 20 row(s)  (cost=4.5 rows=20) (actual time=0.05..0.21 rows=20 loops=1)
+    -> Index lookup on orders using idx_cust_status_created (customer_id=42, status='PAID') (reverse)
+       (actual time=0.05..0.20 rows=20 loops=1)
+```
+
+- Compare **estimated rows vs actual rows**. A big difference = stale statistics or skewed data -> `ANALYZE TABLE`, histograms.
+- `loops` x `rows` in nested joins shows where the work explodes.
+- Careful: it **executes** the query -- never run it on a heavy `UPDATE`/`DELETE` in production.
+
+**Remember:** Look for `ALL` on big tables, `Using filesort`/`Using temporary` on big results, and estimated vs actual rows. Fix with the right composite index or a query rewrite.
+
+---
+
+# Part 20: Joins, Subqueries and Query Rewriting
+
+> **In one line:** MySQL joins tables mostly with **nested loops driven by indexes**, so the join column of the inner table must be indexed. Many slow queries become fast with a simple rewrite.
+
+## 20.1 How a Join Executes
+
+```
+ SELECT ... FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.status = 'NEW';
+
+ for each row in orders where status = 'NEW'          (outer / driving table)
+     look up customers by PRIMARY KEY c.id            (inner table: eq_ref, 1 page read)
+```
+
+- If the inner join column has **no index**, MySQL 8.0.18+ uses a **hash join** (builds a hash table of one side) -- better than old block nested loop, but still a sign you may be missing an index.
+- The optimizer picks the join **order**: usually the table that leaves the fewest rows after filtering drives the join.
+- Index the **foreign key columns** you join on (`orders.customer_id`). InnoDB creates an index automatically for a declared foreign key, but if you do not declare FKs you must add it yourself.
+
+## 20.2 IN vs EXISTS vs JOIN
+
+```sql
+-- Customers who ordered in 2025 -- three ways
+SELECT * FROM customers c WHERE c.id IN (SELECT o.customer_id FROM orders o WHERE o.created_at >= '2025-01-01');
+SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.created_at >= '2025-01-01');
+SELECT DISTINCT c.* FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.created_at >= '2025-01-01';
+```
+
+- In MySQL 8 the optimizer converts `IN`/`EXISTS` subqueries into **semi-joins**, so the first two are usually equally fast.
+- The JOIN version needs `DISTINCT` (a customer with 10 orders appears 10 times) -- extra work.
+- **`NOT IN` trap:** if the subquery returns any `NULL`, `NOT IN` returns **no rows at all**. Prefer `NOT EXISTS` or `LEFT JOIN ... WHERE x.id IS NULL`.
+
+## 20.3 Rewrites That Fix Real Slow Queries
+
+| Slow pattern | Faster rewrite |
+|---|---|
+| `SELECT *` on wide tables | Select only needed columns (enables covering indexes, less network) |
+| Deep pagination `LIMIT 20 OFFSET 200000` (reads and throws away 200,000 rows) | **Keyset pagination:** `WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 20` |
+| `ORDER BY RAND() LIMIT 1` | Pick a random id in range in the app, then `WHERE id >= ? LIMIT 1` |
+| `COUNT(*)` on huge table for every page view | Cache the count, show "10,000+", or maintain a counter table |
+| Correlated subquery in SELECT list executed per row | Rewrite as a JOIN with GROUP BY, or a window function |
+| `OR` across different columns | `UNION ALL` of two indexed queries (dedupe if needed) |
+| N+1 queries from the application loop | One query with `IN (...)` or a JOIN |
+| Large `IN` list of 50,000 ids | Load ids into a temporary table and JOIN; or batch in chunks of 1,000 |
+
+## 20.4 Keyset Pagination in Detail
+
+```sql
+-- Page 1
+SELECT id, created_at, total FROM orders
+WHERE customer_id = 42
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+
+-- Next page: pass the LAST row's (created_at, id) from the previous page
+SELECT id, created_at, total FROM orders
+WHERE customer_id = 42
+  AND (created_at < :lastCreatedAt OR (created_at = :lastCreatedAt AND id < :lastId))
+ORDER BY created_at DESC, id DESC
+LIMIT 20;
+```
+
+Index: `(customer_id, created_at, id)`. Every page costs the same, page 1 or page 10,000. Trade-off: no "jump to page 57" -- fine for feeds, infinite scroll and APIs.
+
+## 20.5 Derived Tables and CTEs
+
+- MySQL 8 can **merge** simple derived tables/CTEs into the outer query, or **materialise** them into a temporary table (indexed automatically when useful).
+- A CTE referenced several times may be materialised once -- good for reuse, but check EXPLAIN for large temporary tables.
+- Push filters **inside** the CTE/derived table when possible so fewer rows are materialised.
+
+**Remember:** Index the join columns, prefer `NOT EXISTS` over `NOT IN`, use keyset pagination for deep pages, and rewrite row-by-row patterns into set-based SQL.
+
+---
+
+# Part 21: Locking and MVCC in Depth
+
+> **In one line:** Normal `SELECT`s read a **snapshot** and take no locks (MVCC). `UPDATE`, `DELETE` and `SELECT ... FOR UPDATE` lock the **index records they scan** -- so a missing index can lock far more rows than you expect.
+
+## 21.1 Two Kinds of Reads
+
+| Read type | Statement | Sees | Locks |
+|---|---|---|---|
+| **Consistent (snapshot) read** | plain `SELECT` | Data as of the snapshot (start of first read in the transaction under REPEATABLE READ; each statement under READ COMMITTED) | None -- readers never block writers |
+| **Locking (current) read** | `SELECT ... FOR UPDATE` / `FOR SHARE`, `UPDATE`, `DELETE` | The **latest committed** version | Row locks (and gap locks under REPEATABLE READ) |
+
+**MVCC picture:** each row has hidden "transaction id" and "roll pointer" fields. A reader that needs an older version follows the pointer into the **undo log** to rebuild the row as it was at its snapshot.
+
+## 21.2 Record, Gap and Next-Key Locks
+
+```
+ index on orders.amount:   ... 100 ......... 200 ......... 300 ...
+                                 ^           ^    ^
+                          record lock   gap lock  next-key lock = record + gap before it
+```
+
+| Lock | Locks | Purpose |
+|---|---|---|
+| **Record lock** | One index entry | Protect an existing row |
+| **Gap lock** | The space between entries | Stop inserts into a range (prevents phantoms) |
+| **Next-key lock** | Record + the gap before it | Default for locking reads/updates under REPEATABLE READ |
+| **Insert intention lock** | Special gap lock for inserts | Many inserts into the same gap at different positions do not block each other |
+
+```sql
+-- Session A (REPEATABLE READ)
+START TRANSACTION;
+SELECT * FROM orders WHERE amount BETWEEN 100 AND 200 FOR UPDATE;   -- locks entries AND gaps in that range
+
+-- Session B
+INSERT INTO orders (amount, ...) VALUES (150, ...);                  -- BLOCKS until A commits (gap lock)
+```
+
+Under **READ COMMITTED**, gap locking is mostly disabled -> fewer lock waits and deadlocks, but phantom rows become possible. Many high-concurrency OLTP systems choose READ COMMITTED (it needs `binlog_format=ROW`, the default since MySQL 5.7.7; statement-based binlog is not allowed with it).
+
+## 21.3 The Missing-Index Trap
+
+```sql
+-- No index on orders.reference_no
+UPDATE orders SET status = 'CANCELLED' WHERE reference_no = 'REF-991';
+```
+
+InnoDB locks **every index record it scans**. Without an index it scans the whole clustered index -> **locks every row in the table** (under REPEATABLE READ) until commit. Every other writer waits. One missing index turns a 1-row update into a table-wide lock.
+
+**Fix:** index the columns used in `WHERE` of `UPDATE`/`DELETE`/`FOR UPDATE`.
+
+## 21.4 A Deadlock Step by Step
+
+```
+ Time  Session A                                   Session B
+ t1    UPDATE accounts SET ... WHERE id = 1;       
+       (locks row 1)
+ t2                                                UPDATE accounts SET ... WHERE id = 2;
+                                                   (locks row 2)
+ t3    UPDATE accounts SET ... WHERE id = 2;       
+       (waits for B)
+ t4                                                UPDATE accounts SET ... WHERE id = 1;
+                                                   (waits for A)  -> CYCLE
+ t5    InnoDB detects the cycle immediately and rolls back the "cheaper" transaction:
+       ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction
+```
+
+**Prevention:**
+1. Lock rows in a **consistent order** (e.g. always lower account id first): `ORDER BY id ... FOR UPDATE`.
+2. Keep transactions **short**; no user input or HTTP calls inside them.
+3. Index the `WHERE` columns so fewer rows/gaps are locked.
+4. Consider READ COMMITTED to remove most gap-lock deadlocks.
+5. **Retry** the rolled-back transaction in the application (Spring: retry on `DeadlockLoserDataAccessException` / `CannotAcquireLockException`).
+
+## 21.5 Diagnosing Lock Waits in Production
+
+```sql
+-- Who is waiting for whom (MySQL 8)
+SELECT * FROM sys.innodb_lock_waits\G
+
+-- Locks currently held / requested
+SELECT engine_transaction_id, object_name, index_name, lock_type, lock_mode, lock_status, lock_data
+FROM performance_schema.data_locks;
+
+-- Long-running transactions (often the root blocker)
+SELECT trx_id, trx_started, TIMESTAMPDIFF(SECOND, trx_started, NOW()) AS age_s, trx_mysql_thread_id, trx_query
+FROM information_schema.innodb_trx ORDER BY trx_started;
+
+-- Last deadlock details
+SHOW ENGINE INNODB STATUS\G
+```
+
+`innodb_lock_wait_timeout` (default 50 s) is how long a statement waits before `ERROR 1205`. For APIs, a shorter value (5-10 s at session level) fails faster.
+
+## 21.6 Job Queues With SKIP LOCKED
+
+Several workers pick jobs from one table without blocking each other (MySQL 8.0.1+):
+
+```sql
+START TRANSACTION;
+SELECT id, payload FROM jobs
+WHERE status = 'PENDING'
+ORDER BY id
+LIMIT 10
+FOR UPDATE SKIP LOCKED;          -- rows locked by other workers are skipped, not waited for
+UPDATE jobs SET status = 'RUNNING', picked_at = NOW() WHERE id IN (...);
+COMMIT;
+```
+
+`NOWAIT` instead fails immediately if a row is locked -- useful for "try to book this seat now".
+
+**Remember:** Plain SELECTs do not lock. Locking statements lock what they **scan**, so index them. Deadlocks are normal at some rate: order your locks, keep transactions short, and retry.
+
+---
+
+# Part 22: Transactions in Practice
+
+> **In one line:** A transaction makes several statements succeed or fail together. Keep it **short**, choose the isolation level deliberately, and protect read-modify-write logic from lost updates.
+
+## 22.1 Seeing the Anomalies With Two Sessions
+
+**Non-repeatable read (READ COMMITTED):**
+```
+ A: START TRANSACTION; SELECT balance FROM accounts WHERE id=7;   -> 1000
+ B: UPDATE accounts SET balance = 500 WHERE id=7; COMMIT;
+ A: SELECT balance FROM accounts WHERE id=7;                      -> 500   (changed inside A's transaction)
+```
+Under REPEATABLE READ (MySQL default), A sees 1000 both times -- the snapshot is fixed.
+
+**Lost update (any level, if done naively):**
+```
+ A: SELECT stock FROM product WHERE id=1;   -> 10
+ B: SELECT stock FROM product WHERE id=1;   -> 10
+ A: UPDATE product SET stock = 9 WHERE id=1;  COMMIT;     (app computed 10 - 1)
+ B: UPDATE product SET stock = 9 WHERE id=1;  COMMIT;     (should be 8!)  -> one sale lost
+```
+
+## 22.2 Three Ways to Prevent Lost Updates
+
+| Technique | SQL | Best for |
+|---|---|---|
+| **Atomic update** | `UPDATE product SET stock = stock - 1 WHERE id = 1 AND stock >= 1;` (check affected rows) | Counters, stock, balances -- simplest and fastest |
+| **Pessimistic lock** | `SELECT stock FROM product WHERE id = 1 FOR UPDATE;` then update in same tx | Complex logic between read and write, high contention |
+| **Optimistic lock** | `UPDATE product SET stock = ?, version = version + 1 WHERE id = 1 AND version = ?;` (0 rows = conflict -> retry) | Low contention, web forms, JPA `@Version` |
+
+## 22.3 Long Transactions -- The Silent Killer
+
+A transaction that stays open for minutes (forgotten `autocommit=0` session, batch job, debugging session, app waiting on an API inside `@Transactional`):
+- Holds **row locks** -> other writers time out.
+- Holds a **metadata lock** on every table it touched -> `ALTER TABLE` waits, and then **all** new queries on the table queue behind the ALTER (Part 26).
+- Prevents **undo purge**: InnoDB must keep old row versions for its snapshot. The "History list length" in `SHOW ENGINE INNODB STATUS` grows, undo space grows, and every read gets slower walking long version chains.
+
+**Rules:** no network calls inside transactions; batch jobs commit every 1,000-10,000 rows; monitor `information_schema.innodb_trx` for transactions older than e.g. 60 s and alert.
+
+## 22.4 Autocommit and Transaction Boundaries
+
+- MySQL `autocommit=1` by default: every statement is its own transaction.
+- Frameworks (Spring `@Transactional`, JDBC `setAutoCommit(false)`) group statements. Make sure every code path **commits or rolls back** -- a returned connection with an open transaction poisons the pool.
+- DDL statements (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`) cause an **implicit commit** in MySQL -- they cannot be rolled back with your transaction.
+
+## 22.5 Choosing the Isolation Level
+
+| Choose | When |
+|---|---|
+| **REPEATABLE READ** (default) | General purpose; consistent reports inside one transaction |
+| **READ COMMITTED** | High write concurrency, many gap-lock waits/deadlocks; each statement sees latest committed data |
+| **SERIALIZABLE** | Rarely; turns plain SELECTs into locking reads (big concurrency cost) -- prefer explicit `FOR UPDATE` where needed |
+| **READ UNCOMMITTED** | Almost never (dirty reads) |
+
+Set per transaction where needed: `SET TRANSACTION ISOLATION LEVEL READ COMMITTED;` or `@Transactional(isolation = Isolation.READ_COMMITTED)`.
+
+**Remember:** Short transactions, atomic updates for counters, `FOR UPDATE` or `@Version` for read-modify-write, and alerts on long-running transactions.
+
+
+
+# Part 23: Data Types and Schema Design Rules
+
+> **In one line:** Pick the **smallest correct type**, store money as `DECIMAL`, text as `utf8mb4`, time in UTC, and enforce rules with constraints. Bad types cause silent bugs that are very expensive to fix later.
+
+## 23.1 Type Cheat Sheet
+
+| Data | Use | Avoid | Why |
+|---|---|---|---|
+| IDs | `BIGINT UNSIGNED AUTO_INCREMENT` | `INT` for big tables | INT max ~2.1 billion (4.29 billion unsigned) -- tables do run out |
+| Money | `DECIMAL(19,4)` or integer paise/cents in `BIGINT` | `FLOAT`, `DOUBLE` | `0.1 + 0.2 != 0.3` in floating point |
+| Short text | `VARCHAR(n)` with realistic n | `VARCHAR(255)` everywhere, `TEXT` for short values | Large declared sizes inflate temporary tables and sort buffers |
+| Character set | `utf8mb4` (MySQL 8 default) | `utf8` (= `utf8mb3`) | utf8mb3 cannot store emojis and some characters |
+| Boolean | `TINYINT(1)` / `BOOLEAN` | `CHAR('Y'/'N')` | Smaller, clearer |
+| Point in time (events) | `DATETIME(3)` stored in **UTC**, or `TIMESTAMP` | Local time without zone | DST/timezone bugs |
+| Date only | `DATE` | `VARCHAR` dates | Sorting and range queries |
+| Status | `VARCHAR(20)` + `CHECK`, or lookup table | `ENUM` for values that change | Adding an ENUM value is an ALTER; order quirks |
+| Flexible attributes | `JSON` (+ generated column index for searched keys) | Huge EAV tables | Validated JSON, indexable paths |
+| UUID | `BINARY(16)` with `UUID_TO_BIN(uuid, 1)`, or time-ordered UUIDv7 | `CHAR(36)` random UUID as PK | 36 bytes in every secondary index; random inserts split pages |
+
+**`TIMESTAMP` vs `DATETIME`:** `TIMESTAMP` is converted to UTC for storage using the session time zone and only goes to **2038-01-19** (the "2038 problem"). `DATETIME` stores the value as given, range up to year 9999. Common practice: `DATETIME(3)` + always write UTC from the application.
+
+## 23.2 NULL -- Small Word, Many Bugs
+
+- `NULL` means "unknown". `NULL = NULL` is **not true** -> use `IS NULL`.
+- `COUNT(col)` skips NULLs, `COUNT(*)` does not. `AVG(col)` ignores NULL rows.
+- `NOT IN (subquery with NULL)` returns no rows (Part 20).
+- `UNIQUE` allows **many** NULLs.
+- Make columns `NOT NULL` unless "unknown" is a real business state. Use defaults (`DEFAULT 0`, `DEFAULT CURRENT_TIMESTAMP`).
+
+## 23.3 Constraints Are Free Bug Prevention
+
+```sql
+CREATE TABLE payment (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id      BIGINT UNSIGNED NOT NULL,
+  idempotency_key VARCHAR(64)  NOT NULL,
+  amount        DECIMAL(19,4)  NOT NULL,
+  status        VARCHAR(20)    NOT NULL DEFAULT 'PENDING',
+  created_at    DATETIME(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at    DATETIME(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  CONSTRAINT uq_payment_idem   UNIQUE (idempotency_key),                         -- no double charge
+  CONSTRAINT ck_payment_amount CHECK (amount > 0),                               -- enforced since 8.0.16
+  CONSTRAINT ck_payment_status CHECK (status IN ('PENDING','CAPTURED','FAILED','REFUNDED')),
+  CONSTRAINT fk_payment_order  FOREIGN KEY (order_id) REFERENCES orders(id),
+  INDEX ix_payment_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+**Foreign keys -- use or not?**
+
+| Use FKs | Skip FKs (enforce in app) |
+|---|---|
+| Single database, data integrity matters most | Very high write throughput where FK checks/locks hurt |
+| Most business applications | Sharded data, online schema tools (gh-ost does not support FKs well) |
+| Prevents orphan rows forever | Data across microservices (no FKs across databases anyway) |
+
+## 23.4 JSON Columns Done Right
+
+```sql
+CREATE TABLE product (
+  id         BIGINT UNSIGNED PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL,
+  attributes JSON NOT NULL,
+  brand      VARCHAR(100) AS (attributes->>'$.brand') STORED,    -- generated column
+  INDEX ix_product_brand (brand)
+);
+
+SELECT id, name FROM product WHERE brand = 'Acme';                 -- uses the index
+SELECT JSON_EXTRACT(attributes, '$.size') FROM product WHERE id = 5;
+```
+
+Use JSON for **truly variable** attributes; keep anything you filter, join or report on in real columns.
+
+## 23.5 Naming and Design Conventions
+
+- Plural or singular table names -- pick one and be consistent; `snake_case` columns.
+- Every table: `id` PK, `created_at`, `updated_at`; consider `version` for optimistic locking.
+- Soft delete (`deleted_at`) only when needed -- every query must filter it out, and unique constraints break: `UNIQUE(email, deleted_at)` still allows two **active** rows with the same email, because both have `deleted_at = NULL` and NULLs are never equal. Fix with a generated column (e.g. `active_email = IF(deleted_at IS NULL, email, NULL)`) that has the UNIQUE index.
+- Store derived/aggregated data only with a clear refresh strategy.
+
+**Remember:** DECIMAL for money, BIGINT for IDs, utf8mb4 for text, UTC for time, NOT NULL + constraints by default.
+
+---
+
+# Part 24: Advanced SQL Patterns You Will Actually Use
+
+> **In one line:** Window functions, CTEs and a few classic patterns (top-N per group, gaps and islands, running totals, upsert) solve most "hard" reporting and interview problems in one query.
+
+## 24.1 Window Frames: ROWS vs RANGE
+
+```sql
+SELECT sale_date, amount,
+       SUM(amount)  OVER (ORDER BY sale_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total,
+       AVG(amount)  OVER (ORDER BY sale_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)         AS moving_avg_7d,
+       amount - LAG(amount) OVER (ORDER BY sale_date)                                          AS change_vs_prev_day,
+       ROUND(100 * amount / SUM(amount) OVER (), 2)                                            AS pct_of_total
+FROM daily_sales;
+```
+
+- `ROWS` counts physical rows; `RANGE` groups rows with the **same ORDER BY value** together (ties are summed at once).
+- With `ORDER BY` and no frame, the default frame is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` -- duplicate dates are added together, which surprises people. Write `ROWS ...` explicitly for running totals.
+
+## 24.2 Top-N Per Group
+
+```sql
+-- Latest 3 orders for each customer
+WITH ranked AS (
+  SELECT o.*, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY created_at DESC, id DESC) AS rn
+  FROM orders o
+)
+SELECT * FROM ranked WHERE rn <= 3;
+```
+Use `ROW_NUMBER` for exactly N, `RANK`/`DENSE_RANK` to include ties. Supporting index: `(customer_id, created_at)`.
+
+## 24.3 Gaps and Islands (Consecutive Sequences)
+
+```sql
+-- Streaks of consecutive login days per user
+WITH d AS (SELECT DISTINCT user_id, login_date FROM logins),
+g AS (
+  SELECT user_id, login_date,
+         DATE_SUB(login_date, INTERVAL ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) DAY) AS grp
+  FROM d
+)
+SELECT user_id, MIN(login_date) AS streak_start, MAX(login_date) AS streak_end, COUNT(*) AS days
+FROM g GROUP BY user_id, grp
+HAVING COUNT(*) >= 3;
+```
+Trick: for consecutive dates, `date - row_number` is constant, so it identifies the "island".
+
+## 24.4 Recursive CTE -- Hierarchies and Series
+
+```sql
+-- Whole reporting chain under manager 1
+WITH RECURSIVE team AS (
+  SELECT id, name, manager_id, 1 AS level FROM employee WHERE id = 1
+  UNION ALL
+  SELECT e.id, e.name, e.manager_id, t.level + 1
+  FROM employee e JOIN team t ON e.manager_id = t.id
+)
+SELECT * FROM team ORDER BY level, name;
+
+-- Generate every date of a month (to show days with zero sales)
+WITH RECURSIVE days AS (
+  SELECT DATE '2025-03-01' AS d
+  UNION ALL SELECT d + INTERVAL 1 DAY FROM days WHERE d < '2025-03-31'
+)
+SELECT days.d, COALESCE(SUM(s.amount), 0) AS total
+FROM days LEFT JOIN sales s ON s.sale_date = days.d
+GROUP BY days.d;
+```
+Guard against cycles in bad data with a level limit (`WHERE t.level < 20`); MySQL also stops at `cte_max_recursion_depth` (default 1000).
+
+## 24.5 Pivot With Conditional Aggregation
+
+```sql
+SELECT customer_id,
+       SUM(CASE WHEN status = 'PAID'      THEN total ELSE 0 END) AS paid_total,
+       SUM(CASE WHEN status = 'CANCELLED' THEN 1     ELSE 0 END) AS cancelled_count,
+       COUNT(*)                                                  AS all_orders
+FROM orders GROUP BY customer_id;
+```
+
+## 24.6 Upsert and Deduplication
+
+```sql
+-- Insert or update (MySQL 8.0.19+ alias syntax; VALUES() is deprecated)
+INSERT INTO daily_stock (sku, stock_date, qty) VALUES ('SKU-1', '2025-03-14', 5) AS new
+ON DUPLICATE KEY UPDATE qty = daily_stock.qty + new.qty;
+
+-- Keep the newest row per email, delete the rest
+DELETE u FROM users u
+JOIN (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY email ORDER BY created_at DESC, id DESC) AS rn FROM users
+) x ON x.id = u.id
+WHERE x.rn > 1;
+```
+Upserts need a `UNIQUE`/`PRIMARY KEY` to detect the duplicate. Under concurrency they also take gap locks -- heavy upsert workloads can deadlock; retry.
+
+## 24.7 JSON_TABLE -- Turn JSON Arrays Into Rows
+
+```sql
+SELECT o.id, items.sku, items.qty
+FROM orders o,
+     JSON_TABLE(o.items_json, '$[*]' COLUMNS (sku VARCHAR(40) PATH '$.sku', qty INT PATH '$.qty')) AS items
+WHERE o.id = 1042;
+```
+
+**Remember:** Window functions replace self-joins and correlated subqueries; write explicit frames; recursive CTEs need a stop condition; upserts need a unique key.
+
+---
+
+# Part 25: Scaling MySQL -- Replication, Partitioning and Sharding
+
+> **In one line:** Scale in this order: **fix queries and indexes -> cache -> read replicas -> partition big tables -> bigger server -> shard**. Each step adds complexity, so do not skip ahead.
+
+## 25.1 Replication
+
+```
+  App writes --> PRIMARY --binlog--> REPLICA 1 (reads, reports)
+                         \---------> REPLICA 2 (reads, backups)
+```
+
+| Concept | Meaning |
+|---|---|
+| **Asynchronous** (default) | Primary commits without waiting; replicas apply later -> **replica lag** possible; a primary crash can lose the last transactions on failover |
+| **Semi-synchronous** | Primary waits until at least one replica has **received** the change -> less data loss risk, a bit more latency |
+| **GTID** | Global transaction IDs; makes failover and re-pointing replicas much simpler -- enable it |
+| **Binlog format ROW** | Replicates the actual row changes (default); safest for non-deterministic statements |
+| **Group Replication / InnoDB Cluster** | Built-in HA with automatic failover |
+| **Managed** (RDS Multi-AZ, Aurora) | Provider handles replication and failover |
+
+**Replica lag in the application:**
+- After a user writes, reading from a lagging replica shows **old data** ("I updated my address but it still shows the old one").
+- Fixes: read-your-writes from the primary for that user for a few seconds; route critical reads to the primary; monitor lag (`SHOW REPLICA STATUS` -> `Seconds_Behind_Source`) and remove lagging replicas from the pool.
+
+Spring routing idea: `@Transactional(readOnly = true)` -> replica DataSource via `AbstractRoutingDataSource` (wrap it in `LazyConnectionDataSourceProxy` so the routing decision happens after the transaction starts).
+
+## 25.2 Partitioning (One Server, Split Table)
+
+```sql
+CREATE TABLE audit_log (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  created_at DATETIME NOT NULL,
+  event      VARCHAR(100) NOT NULL,
+  payload    JSON,
+  PRIMARY KEY (id, created_at)                       -- partition column must be in EVERY unique key
+)
+PARTITION BY RANGE COLUMNS (created_at) (
+  PARTITION p2025_01 VALUES LESS THAN ('2025-02-01'),
+  PARTITION p2025_02 VALUES LESS THAN ('2025-03-01'),
+  PARTITION pmax     VALUES LESS THAN (MAXVALUE)
+);
+
+ALTER TABLE audit_log DROP PARTITION p2025_01;        -- delete a month instantly, no huge DELETE
+```
+
+| Good for | Not a fix for |
+|---|---|
+| Time-series/log tables with retention (drop old partitions instantly) | Slow queries that do not filter on the partition key (they scan all partitions) |
+| **Partition pruning**: queries with `created_at` ranges touch only some partitions | Write scaling (still one server) |
+
+Limits: every unique key must include the partition column; InnoDB partitioned tables cannot have foreign keys.
+
+## 25.3 Sharding (Many Servers)
+
+Split data across database servers by a **shard key** (e.g. `tenant_id` or `customer_id`).
+
+| Strategy | How | Trade-off |
+|---|---|---|
+| **Hash** | `shard = hash(customer_id) % N` | Even spread; resharding moves data |
+| **Range** | Customers 1-1M on shard 1... | Simple; hot spots on newest range |
+| **Directory / lookup** | Table maps tenant -> shard | Flexible moves; extra lookup |
+
+**What gets hard:** cross-shard joins and transactions, global unique IDs (use Snowflake-style or UUIDv7 IDs), reporting (stream to a warehouse), rebalancing. Tools: Vitess, ProxySQL routing, or application-level routing. **Shard only when a single well-tuned primary truly cannot handle the writes.**
+
+## 25.4 Connection Management at Scale
+
+- Each MySQL connection uses a thread and memory. Thousands of idle connections from many pods hurt.
+- Total = pods x pool size; keep it well under `max_connections`.
+- Use **ProxySQL** or **RDS Proxy** for connection pooling/multiplexing and read/write splitting when you have many application instances.
+
+**Remember:** Replicas scale reads (watch lag), partitions manage big tables (need the key in queries), shards scale writes (at a large complexity cost).
+
+---
+
+# Part 26: Online Schema Changes and Migrations
+
+> **In one line:** On big, busy tables an `ALTER TABLE` can block traffic for minutes. Know which changes are **instant**, beware the **metadata lock** queue, and use online tools and expand/contract steps.
+
+## 26.1 ALTER Algorithms in MySQL 8
+
+| Algorithm | What happens | Examples |
+|---|---|---|
+| **INSTANT** | Only metadata changes; seconds even on billions of rows | Add a column (8.0.12+; any position since 8.0.29), drop a column (8.0.29+), rename a column, change a default |
+| **INPLACE** | Rebuilds inside InnoDB; concurrent DML usually allowed | Add a secondary index, drop an index |
+| **COPY** | Copies the whole table; blocks writes | Change a column type, change character set |
+
+Ask for what you expect, so MySQL fails instead of silently doing something slower:
+
+```sql
+ALTER TABLE orders ADD COLUMN channel VARCHAR(20) NULL, ALGORITHM=INSTANT;
+ALTER TABLE orders ADD INDEX ix_orders_channel (channel), ALGORITHM=INPLACE, LOCK=NONE;
+```
+
+## 26.2 The Metadata Lock Trap (A Classic Outage)
+
+```
+ t0  A long-running transaction (or a slow report) has read from table orders -> holds a shared metadata lock
+ t1  ALTER TABLE orders ...  needs an EXCLUSIVE metadata lock -> WAITS for t0
+ t2  Every new SELECT/UPDATE on orders queues BEHIND the waiting ALTER  -> app threads pile up -> outage
+```
+
+**Prevention:**
+- Before any DDL, check for long transactions (`information_schema.innodb_trx`) and long queries (`SHOW PROCESSLIST`).
+- Set a short wait so the ALTER gives up instead of blocking everybody: `SET SESSION lock_wait_timeout = 5;` then retry later.
+- Run DDL in low-traffic windows.
+
+## 26.3 Online Schema Change Tools
+
+For changes that need COPY on large tables: **gh-ost** (binlog-based, throttles on replica lag, pausable) or **pt-online-schema-change** (trigger-based). They build a shadow table, copy rows in chunks, keep it in sync, then swap names in a quick cut-over.
+
+## 26.4 Zero-Downtime Migration Steps (Expand / Contract)
+
+During a rolling deploy, **old and new application versions run at the same time** on the same schema.
+
+| Change | Safe sequence |
+|---|---|
+| Add a NOT NULL column | 1) add nullable column  2) deploy code writing it  3) backfill in batches  4) add NOT NULL |
+| Rename a column | add new -> write both -> backfill -> read new -> stop writing old -> drop old (several releases) |
+| Drop a column | deploy code that no longer uses it -> later drop it |
+| Add a unique constraint | find and fix duplicates first -> add the index online |
+
+**Batched backfill (avoid one giant transaction):**
+```sql
+UPDATE customer SET full_name = CONCAT(first_name, ' ', last_name)
+WHERE id BETWEEN ? AND ? AND full_name IS NULL;    -- run for ranges of 5,000 ids, pause between batches
+```
+
+## 26.5 Flyway / Liquibase Rules
+
+- Migrations are **versioned, reviewed and immutable** once applied (`V27__add_order_channel.sql`).
+- `spring.jpa.hibernate.ddl-auto=validate` in production; never `update`.
+- Separate large data backfills from schema migrations (backfill as a job, not at app startup).
+- Test migrations on a production-sized copy to know how long they take.
+
+**Remember:** Check INSTANT first, watch for metadata locks, use gh-ost/pt-osc for big rebuilds, and change schemas in backward-compatible steps.
+
+---
+
+# Part 27: Backup, Recovery and Security
+
+> **In one line:** A backup you have never restored is only a hope. Know your **RPO** (how much data you may lose) and **RTO** (how fast you must be back), and protect data with least privilege and parameterised queries.
+
+## 27.1 Backup Types
+
+| Type | Tool | Pros | Cons |
+|---|---|---|---|
+| **Logical** | `mysqldump --single-transaction`, MySQL Shell dump utilities | Portable, readable, per table | Slow restore for big databases |
+| **Physical** | Percona XtraBackup, MySQL Enterprise Backup, storage snapshots | Fast backup and restore for large data | Same MySQL version/platform |
+| **Managed** | RDS/Aurora automated backups + snapshots | Point-in-time restore built in | Provider-specific |
+
+`--single-transaction` takes a consistent snapshot of InnoDB tables **without locking** them (thanks to MVCC).
+
+## 27.2 Point-in-Time Recovery (PITR)
+
+```
+ Sunday 02:00 full backup ---- binlogs ---- Wednesday 14:31 someone runs DELETE without WHERE
+ Restore: full backup  +  replay binlogs up to 14:30:59  =  data as it was just before the mistake
+```
+
+Needs binlogs retained at least back to the last full backup (`binlog_expire_logs_seconds`) and stored safely off the server.
+
+## 27.3 RPO, RTO and Restore Drills
+
+- **RPO** (Recovery Point Objective): max data loss allowed, e.g. 5 minutes -> continuous binlog shipping/replication.
+- **RTO** (Recovery Time Objective): max downtime, e.g. 30 minutes -> physical backups or standby replicas.
+- **Test restores regularly** (monthly, automated): restore to a fresh server, run checks (row counts, latest timestamps), time it. Many teams discover broken backups only during an incident.
+
+## 27.4 Security Essentials
+
+| Area | Practice |
+|---|---|
+| **SQL injection** | Always parameterised queries; never concatenate user input into SQL |
+| **Least privilege** | App user gets only `SELECT, INSERT, UPDATE, DELETE` on its schema; separate migration user for DDL; no `root` from apps |
+| **Roles** (MySQL 8) | `CREATE ROLE app_rw; GRANT ... TO app_rw; GRANT app_rw TO 'order_svc'@'%';` |
+| **Network** | DB in a private subnet; TLS required (`REQUIRE SSL` / `require_secure_transport=ON`) |
+| **Secrets** | Passwords from a vault / secrets manager, rotated |
+| **Encryption at rest** | InnoDB tablespace encryption or provider-managed disk encryption |
+| **Sensitive data** | Hash passwords (bcrypt/argon2 in the app), mask PII in non-prod copies, audit access |
+
+**Parameterised queries -- Java and Python:**
+```java
+// Java (JdbcTemplate) -- the value is sent separately, never parsed as SQL
+List<Order> orders = jdbc.query(
+    "SELECT id, total FROM orders WHERE customer_id = ? AND status = ?",
+    (rs, i) -> new Order(rs.getLong("id"), rs.getBigDecimal("total")),
+    customerId, status);
+```
+```python
+# Python (mysql-connector / PyMySQL style)
+cursor.execute("SELECT id, total FROM orders WHERE customer_id = %s AND status = %s", (customer_id, status))
+```
+
+**Dynamic `ORDER BY` / column names cannot be parameters** -- map user input to an allow-list:
+```java
+String sortColumn = Map.of("date", "created_at", "total", "total").getOrDefault(req.sort(), "created_at");
+```
+
+**Remember:** Backups + binlogs + tested restores = recoverability. Parameterised queries + least privilege + TLS = baseline security.
+
+---
+
+# Part 28: Production Playbook and Quick Revision
+
+## 28.1 Symptom -> Cause -> Fix
+
+| Symptom | Likely cause | Confirm with | Fix |
+|---|---|---|---|
+| One query suddenly slow | Plan changed, stale stats, data growth | `EXPLAIN ANALYZE`, estimated vs actual rows | `ANALYZE TABLE`, better composite index, rewrite |
+| Many queries slow, DB CPU high | Missing index on a hot query, N+1 storm | `performance_schema` / `sys.statement_analysis` top by total time | Index, fix N+1, cache |
+| Queries slow, CPU low, disk busy | Working set larger than buffer pool | Buffer pool hit ratio, disk IOPS | More RAM / buffer pool, archive old data, covering indexes |
+| `Lock wait timeout exceeded` | Long transaction holding locks; missing index on UPDATE | `sys.innodb_lock_waits`, `innodb_trx` | Short transactions, index WHERE columns |
+| `Deadlock found` errors | Inconsistent lock order, gap locks | `SHOW ENGINE INNODB STATUS` | Consistent ordering, READ COMMITTED, retry |
+| All queries on one table hang during deploy | Metadata lock queue behind ALTER | `SHOW PROCESSLIST` ("Waiting for table metadata lock") | Kill blocker or ALTER, use `lock_wait_timeout`, online tools |
+| `Too many connections` | Pods x pool size too high, leaks | `SHOW STATUS LIKE 'Threads_connected'` | Smaller pools, proxy, fix leaks |
+| Replicas show old data | Replica lag | `Seconds_Behind_Source` | Read-your-writes from primary, fix heavy writes, parallel replication |
+| Disk filling up fast | Binlogs, undo growth from long transaction, logs table | File sizes, History list length | Binlog expiry, kill long tx, partition + drop |
+| Duplicate rows created | Missing unique constraint + retries | Find duplicates by business key | Add UNIQUE, idempotency keys, upsert |
+
+## 28.2 SQL and MySQL in 30 Lines
+
+1. InnoDB tables are B+ trees ordered by the primary key; leaf pages hold full rows.
+2. Secondary indexes store column values + PK -> second lookup unless covering.
+3. Use sequential primary keys (BIGINT auto-increment or time-ordered UUID).
+4. Buffer pool = RAM cache of pages; size ~70-80% of RAM on a dedicated server.
+5. Commit = redo log flushed; data pages written later; undo keeps old versions.
+6. Composite index order: equality columns, then range/sort, then covering columns.
+7. Leftmost prefix rule; after a range column, later columns cannot be used to seek.
+8. Keep predicates sargable: no functions or type conversions on indexed columns.
+9. Low-selectivity columns rarely help alone; stale stats -> `ANALYZE TABLE`.
+10. EXPLAIN: watch `type=ALL`, `Using filesort`, `Using temporary`, rows estimates.
+11. EXPLAIN ANALYZE shows actual rows and time -- it executes the query.
+12. Index join columns; `NOT EXISTS` instead of `NOT IN` with nullable subqueries.
+13. Keyset pagination for deep pages; never `OFFSET 200000`.
+14. Plain SELECT = snapshot read, no locks; locking statements lock what they scan.
+15. REPEATABLE READ uses next-key (record + gap) locks; READ COMMITTED mostly does not.
+16. No index on an UPDATE's WHERE = locks the whole table.
+17. Deadlocks: consistent lock order, short transactions, retry.
+18. `FOR UPDATE SKIP LOCKED` for job queues.
+19. Lost updates: atomic `UPDATE ... SET x = x - 1`, `FOR UPDATE`, or version column.
+20. Long transactions block DDL, grow undo, and hold locks -- alert on them.
+21. DECIMAL for money, BIGINT for IDs, utf8mb4, UTC times, NOT NULL by default.
+22. CHECK constraints are enforced since 8.0.16; UNIQUE keys stop duplicates for real.
+23. Window functions: explicit `ROWS` frames; ROW_NUMBER for top-N per group.
+24. Recursive CTEs for hierarchies and date series, with a stop condition.
+25. Scale order: queries/indexes -> cache -> replicas -> partitions -> bigger box -> shards.
+26. Replicas lag: read-your-writes from primary for recent writers.
+27. Partition key must be in every unique key; queries must filter on it to prune.
+28. Prefer INSTANT/INPLACE ALTERs; beware the metadata lock queue; gh-ost for big rebuilds.
+29. Backups are only real if restores are tested; binlogs enable point-in-time recovery.
+30. Parameterised queries, least-privilege users, TLS -- always.
+
+
+
+# Part 29: SQL Interview Questions (100+)
 
 ## SQL Basics (Q1-Q20)
 
@@ -3119,7 +4077,7 @@ Window functions, CTEs (WITH clause), JSON improvements, invisible indexes, inst
 
 ---
 
-# Part 17: Hands-on SQL Exercises (30)
+# Part 30: Hands-on SQL Exercises (30)
 
 ## Beginner (Exercises 1-10)
 

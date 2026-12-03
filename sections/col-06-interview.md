@@ -1,5 +1,5 @@
 
-# Chapter 14: Interview Preparation – 150+ Questions with Answers
+# Chapter 26: Interview Preparation – 150+ Questions with Answers
 
 ---
 
@@ -468,7 +468,7 @@ Uses a `ForwardingNode` marker. Multiple threads can help with transfer. Bins ar
 All keys hash to the same bucket. Pre-Java 8: O(n) per operation (linked list). Java 8+: O(log n) (tree). Caused by poor `hashCode()` implementation or hash-flooding attacks.
 
 **Q136. How would you prevent hash-flooding DoS attacks?**
-Java 8's treeification mitigates this (O(log n) vs O(n)). Additionally, use `String` keys (Java uses randomized hash seeds since Java 7u6), limit collection sizes, use `ConcurrentHashMap`.
+Java 8's treeification bounds the worst case per bucket to O(log n) instead of O(n) (most effective when keys are `Comparable`, like `String`). Note that the alternative/randomized String hashing added in Java 7u6 was removed in Java 8, so treeification is the JDK-level defense. At the edge, limit untrusted input: cap request parameters, form fields, headers and JSON object keys (e.g., Tomcat `maxParameterCount`), cap collection sizes built from client data, and rate-limit abusive clients. See Chapter 17.
 
 **Q137. Design a rate limiter using Java Collections.**
 Use `ConcurrentHashMap<String, Deque<Instant>>` to track request timestamps per client. On each request, remove expired timestamps and check if count exceeds limit.
@@ -541,7 +541,7 @@ ConcurrentLinkedQueue<Event> eventQueue;
 
 ---
 
-# Chapter 15: Coding Exercises and Problems
+# Chapter 27: Coding Exercises and Problems
 
 ## Exercise 1: Find Duplicates in a List
 

@@ -74,6 +74,23 @@ public class InMemoryCacheService<K, V> {
 }
 ```
 
+> **Architect's Note:** `InMemoryCacheService` illustrates the API, but it contains three defects that regularly cause production incidents:
+> 1. **Thread safety:** a `@Service` is a singleton shared by all request threads; concurrent `put` on a `HashMap` can lose entries or corrupt the table (see Section 7.7 and Chapter 24.3).
+> 2. **Unbounded growth:** expired entries are removed only when the same key is read again. Keys that are never read again stay forever -- a slow memory leak.
+> 3. **Race between check and remove:** another thread may refresh the entry between `isExpired()` and `remove(key)`, deleting a fresh value.
+>
+> The production equivalent is a single line of Caffeine, which provides bounds, expiry, thread safety and statistics:
+>
+> ```java
+> Cache<K, V> cache = Caffeine.newBuilder()
+>         .maximumSize(10_000)
+>         .expireAfterWrite(Duration.ofMinutes(5))
+>         .recordStats()
+>         .build();
+> ```
+>
+> See Chapter 20 for cache design in depth.
+
 ### Deep Theory: HashMap Initial Capacity Calculation
 
 ```java
@@ -94,6 +111,9 @@ Map<K,V> map = new HashMap<>(1000); // Threshold = 750, resizes at 750 entries!
 ```
 
 **Production Impact:** A HashMap created to hold 10,000 entries with default capacity will resize 10 times (16->32->...->16384). Each resize rehashes ALL entries. Pre-sizing eliminates this completely.
+
+> **Production Insight:** Presizing has a cost on the other side too. The table length is rounded up to a power of two and iteration visits every slot, so a map presized for 1,000,000 entries but holding 100 is slow to iterate, slow to `clear()`, and keeps a ~4 MB table alive (and, on G1, possibly a humongous one). Presize to the **expected** size, not the theoretical maximum. For reference data loaded once at startup, build with `HashMap.newHashMap(n)` and then publish `Map.copyOf(map)` -- the immutable copy is sized exactly and is safe to share across threads. Full sizing math is in Chapter 15.6.
+
 
 ---
 
@@ -167,6 +187,9 @@ put(D)  -> [C, A, D]     removeEldestEntry? size=4 > 3, YES -> removes B (head)
 
 **Thread Safety Warning:** LinkedHashMap is NOT thread-safe. Always wrap with `Collections.synchronizedMap()` or use `ConcurrentHashMap` with manual LRU tracking.
 
+> **Architect's Note:** Two clarifications that matter in production. First, with `accessOrder = true`, even `get()` is a **structural modification** (it moves the entry to the tail), so *every* access -- reads included -- must hold the lock; a `ReadWriteLock` does not help because reads also write. Second, "ConcurrentHashMap with manual LRU tracking" is far harder than it sounds (you must keep a concurrent recency order consistent with the map under races). In practice: a synchronized `LinkedHashMap` for small, low-contention caches, and Caffeine for anything on a hot path -- it is concurrent, bounded, and its W-TinyLFU policy usually achieves a better hit rate than pure LRU.
+
+
 ---
 
 ## 6.3 TreeMap
@@ -209,6 +232,26 @@ public class TimeSeriesService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** Production refinements for `TimeSeriesService`:
+> - **Concurrency:** `TreeMap` is not thread-safe; if `record` is called from request threads, use `ConcurrentSkipListMap`, which offers the same `NavigableMap` API (`subMap`, `floorEntry`, `headMap`) with lock-free concurrent access.
+> - **Unbounded growth:** a time series must have retention. Navigable views make eviction cheap: `metrics.headMap(cutoff).clear()` removes everything older than the cutoff in one call.
+> - **Live views:** `subMap(...)` returns a **view** backed by the map, not a copy. Returning it to a controller that serializes it while another thread records new values leads to inconsistent results (or `ConcurrentModificationException` with `TreeMap`). Return `new TreeMap<>(metrics.subMap(...))` or an immutable list of DTOs.
+> - **Duplicate timestamps:** two metrics with the same `Instant` overwrite each other. If that is possible, key by `(timestamp, sequence)` or store a list per timestamp.
+>
+> ```java
+> private final ConcurrentNavigableMap<Instant, MetricValue> metrics = new ConcurrentSkipListMap<>();
+>
+> @Scheduled(fixedRate = 60_000)
+> public void enforceRetention() {
+>     metrics.headMap(Instant.now().minus(Duration.ofHours(24))).clear();  // O(k log n) for k removed
+> }
+> ```
+
+> **Architect's Note:** Reach for `TreeMap` when the business question is about ranges or neighbours: "which tariff applies at this timestamp" (`floorEntry`), "which node owns this hash" (`ceilingEntry` on a consistent-hash ring), "events between t1 and t2" (`subMap`). These are O(log n) one-liners that otherwise become error-prone loops. For concurrent access use `ConcurrentSkipListMap`.
+
 
 ---
 
@@ -300,6 +343,13 @@ public class MetricsService {
 }
 ```
 
+> **Production Insight:** The `RateLimiter` above is a correct use of `ConcurrentHashMap` atomics but not a production rate limiter:
+> - **Fixed window bursts:** a client can send the full quota at 00:59 and again at 01:00 -- twice the limit within two seconds. Sliding windows or token buckets avoid this.
+> - **Unbounded key cardinality:** keys come from clients. An attacker rotating random client ids grows the map until the next `clear()`; between resets it can hold millions of entries. Bound it (Caffeine with `expireAfterAccess`) or key by an authenticated identity.
+> - **Per-pod limits:** with 10 replicas, each pod enforces the limit independently, so the effective limit is 10x. Distributed limits belong in the API gateway or a shared store (for example Redis-backed token buckets via Bucket4j).
+>
+> `MetricsService` shows the right counter pattern: `computeIfAbsent(...).increment()` on a `LongAdder` is lock-free on the hot path and scales under contention far better than `AtomicLong`. In a Spring Boot service, prefer Micrometer counters, which are built on the same idea and are exported to your monitoring system.
+
 ### Deep Theory: ConcurrentHashMap Cooperative Resize (Transfer)
 
 ```
@@ -339,6 +389,9 @@ A: So that `hash & (capacity - 1)` can be used instead of `hash % capacity`. Bit
 **Q: A HashMap with 10M entries is taking 800MB of memory. How do you optimize?**
 A: 1) Pre-size to avoid resize copies. 2) Use primitive-specialized maps (Eclipse Collections IntObjectHashMap). 3) Use DTO/record keys instead of complex objects. 4) Consider off-heap storage (Chronicle Map). 5) Use WeakHashMap if entries can be GC'd. 6) Evaluate if all 10M entries need to be in memory.
 
+> **Architect's Note:** `ConcurrentHashMap` makes each operation atomic, not your algorithm. `get` followed by `put` is still a race; use `compute`, `merge` and `computeIfAbsent`. Keep the functions passed to them short and non-blocking: they run while the bin is locked, and a remote call inside `computeIfAbsent` stalls other keys in that bin. It also rejects `null` keys and values by design, so that `get() == null` unambiguously means "absent" under concurrency.
+
+
 ---
 
 ## 6.6 WeakHashMap
@@ -361,6 +414,9 @@ threadMetadata.put(t, new ThreadMetadata("worker-1"));
 // When thread 't' is no longer referenced and GC'd,
 // the entry is automatically removed from the map
 ```
+
+> **Architect's Note:** `WeakHashMap` is frequently misused as a cache. Its pitfalls: (1) only **keys** are weak -- if the value references the key (directly or indirectly), the entry is never collected; (2) stale entries are expunged only when the map is accessed, so an idle map keeps its values; (3) keys that are interned or otherwise strongly reachable (string literals, enum constants, cached `Integer`s) are never collected; (4) it is not thread-safe, and `Collections.synchronizedMap` around it serializes all access. Use it for *metadata attached to objects whose lifecycle you do not control*; use a bounded cache (Chapter 20) for caching. For per-class metadata, `ClassValue` is the purpose-built, class-loader-safe alternative.
+
 
 ---
 
@@ -419,6 +475,9 @@ public class OrderDashboardService {
 
 ### Performance
 All operations are **O(1)** - direct array access by ordinal index. No hashing needed.
+
+> **Production Insight:** `EnumMap` iterates in **declaration order** of the enum constants, which makes JSON output and reports deterministic -- an advantage over `HashMap` that is easy to overlook. It is also an excellent default for `Collectors.groupingBy` when the key is an enum: `groupingBy(Order::getStatus, () -> new EnumMap<>(OrderStatus.class), counting())`. Note that `getOrderStatistics()` above issues one query per status; a single `GROUP BY status` query mapped into an `EnumMap` is the production version.
+
 
 ---
 
@@ -543,6 +602,8 @@ Bucket[5]:          [K5]
 ### Phase 3: Untreeification (length <= 6)
 When a tree is reduced to UNTREEIFY_THRESHOLD (6) or fewer nodes (via removal), it's converted back to a LinkedList.
 
+> **Architect's Note:** Treeification is a defense against *bad luck*, not a performance feature. A `TreeNode` is roughly 56 bytes versus 32 for a regular `Node`, and the tree orders colliding keys efficiently only if they are `Comparable` (otherwise it falls back to class-name and identity-hash tie-breaking, and lookups may have to search both subtrees). With a reasonable `hashCode`, the probability of a bin reaching 8 entries at load factor 0.75 is about 0.00000006 -- so if you see many `HashMap$TreeNode` instances in a heap histogram, you have either a poor `hashCode` or someone deliberately sending colliding keys. Chapter 17 covers both diagnosis and hash-flooding defenses.
+
 ## 7.5 Load Factor and Rehashing
 
 ### Load Factor
@@ -585,6 +646,9 @@ Threshold: 12 → 24 → 48 →  96 → 192 → 384 →  768 → ...
 (at load factor 0.75)
 ```
 
+> **Production Insight:** Resizing a large map is expensive for the thread doing it: it allocates a table twice the size and re-buckets every entry. In a latency-sensitive service that grows a multi-million-entry map lazily during the first requests, this shows up as p99 spikes and an allocation burst (possibly a humongous allocation in G1). Build big maps at startup, pre-sized, and publish them immutably.
+
+
 ## 7.6 Java 8 Improvements in HashMap
 
 | Feature | Java 7 | Java 8 |
@@ -598,6 +662,7 @@ Threshold: 12 → 24 → 48 →  96 → 192 → 384 →  768 → ...
 **Why tail insertion matters:**
 - Java 7 (head insertion): Under concurrent resize, can create **infinite loops** in the linked list (circular reference)
 - Java 8 (tail insertion): Maintains insertion order within bucket, avoids circular reference issue
+
 
 ## 7.7 Null Key Handling
 ```java
@@ -627,6 +692,8 @@ Any subsequent get() that hits this bucket hangs the CPU at 100%.
 ```
 
 **Java 8 fix:** Uses **tail insertion** -- new entries are appended to the end of the chain. This maintains order and prevents circular references. However, HashMap is still NOT thread-safe. Always use ConcurrentHashMap for concurrent access.
+
+> **Production Insight:** The Java 8 fix removed the *resize loop*, but unsynchronized concurrent use of `HashMap` is still undefined behaviour. Observed failures on Java 8-21 include lost updates, `size()` drifting from the real entry count, entries that `get()` cannot find, `ClassCastException` between `Node` and `TreeNode` during treeification, and threads spinning at 100% CPU inside `HashMap$TreeNode` methods. The thread-dump signature -- several `RUNNABLE` threads with identical stacks inside `HashMap` across consecutive dumps -- is distinctive; Chapter 24.3 walks through such an incident.
 
 ### Interview Questions for HashMap/TreeMap Internals
 
@@ -689,6 +756,8 @@ A **self-balancing binary search tree** with the following properties:
 All operations (get, put, remove) are **O(log n)** guaranteed because the tree height is always ≤ 2·log₂(n+1).
 
 ---
+
+> **Architect's Note:** Red-black trees guarantee O(log n), but every level is a dependent pointer load. A `TreeMap` with 1 million entries needs roughly 20-40 node visits per lookup, many of them cache misses, which is why `TreeMap.get` is typically several times slower than `HashMap.get`. Use `TreeMap` when you need **ordering or range queries**, not as a general-purpose map. For read-only sorted data, a sorted array or `List` with `Collections.binarySearch` is more compact and more cache-friendly.
 
 ## 8.2 LinkedHashMap Internals
 
@@ -803,5 +872,10 @@ long total = map.reduceValues(4, Long::sum);
 | Iteration | Weakly consistent | Fail-fast |
 | Atomic operations | Yes (compute, merge, etc.) | No |
 | Performance | Excellent under contention | Poor under contention |
+
+> **Architect's Note:** A precision point for interviews and design reviews: since Java 8, `Collections.synchronizedMap` overrides `putIfAbsent`, `compute`, `computeIfAbsent`, `merge` and friends to run under its mutex, so those individual calls **are** atomic. What it cannot give you is concurrency (one lock for the whole map) or safe iteration -- you must still wrap iteration in `synchronized (map) { ... }`. Separately, `ConcurrentHashMap`'s bulk operations (`forEach`, `search`, `reduce` with a `parallelismThreshold`) run on the shared `ForkJoinPool.commonPool()` when the map is larger than the threshold. In request-handling code, pass `Long.MAX_VALUE` as the threshold to keep them sequential and avoid competing with every parallel stream in the JVM.
+
+> **Production Insight:** `size()` on a `ConcurrentHashMap` sums striped counter cells and is only an estimate while updates are in flight; prefer `mappingCount()` for large maps and never use either as a concurrency guard (`if (map.size() < MAX) map.put(...)` will overshoot). For per-key counters under heavy contention store a `LongAdder` per key via `computeIfAbsent(k, x -> new LongAdder()).increment()`.
+
 
 ---

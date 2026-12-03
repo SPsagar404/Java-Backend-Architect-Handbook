@@ -23,8 +23,20 @@
 11. [Common Pitfalls and Best Practices](#chapter-11-common-pitfalls-and-best-practices)
 12. [Collections and Java 8 Integration](#chapter-12-collections-and-java-8-integration)
 13. [Design Patterns in the Collections Framework](#chapter-13-design-patterns-in-the-collections-framework)
-14. [Interview Preparation – 150+ Questions with Answers](#chapter-14-interview-preparation--150-questions-with-answers)
-15. [Coding Exercises and Problems](#chapter-15-coding-exercises-and-problems)
+14. [Build It Yourself — Product Inventory Manager](#chapter-14-build-it-yourself--product-inventory-manager)
+15. [Memory Footprint and Object Layout of Collections](#chapter-15-memory-footprint-and-object-layout-of-collections)
+16. [Collections, Garbage Collection, and CPU Caches](#chapter-16-collections-garbage-collection-and-cpu-caches)
+17. [Hashing in Production and Hash Flooding Defense](#chapter-17-hashing-in-production-and-hash-flooding-defense)
+18. [Immutability, Defensive Copying, and Sequenced Collections](#chapter-18-immutability-defensive-copying-and-sequenced-collections)
+19. [Collections Across Architecture Layers (JPA, JSON, Pagination)](#chapter-19-collections-across-architecture-layers-jpa-json-pagination)
+20. [Caching Design with Collections](#chapter-20-caching-design-with-collections)
+21. [Concurrency-Aware Collection Choices](#chapter-21-concurrency-aware-collection-choices)
+22. [High-Performance Collection Libraries and When to Justify Them](#chapter-22-high-performance-collection-libraries-and-when-to-justify-them)
+23. [Benchmarking Collections with JMH](#chapter-23-benchmarking-collections-with-jmh)
+24. [Production Incident Case Studies](#chapter-24-production-incident-case-studies)
+25. [Architect Decision Matrix and Review Checklist](#chapter-25-architect-decision-matrix-and-review-checklist)
+26. [Interview Preparation – 150+ Questions with Answers](#chapter-26-interview-preparation--150-questions-with-answers)
+27. [Coding Exercises and Problems](#chapter-27-coding-exercises-and-problems)
 
 ---
 

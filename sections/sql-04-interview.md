@@ -1,5 +1,5 @@
 
-# Part 16: SQL Interview Questions (100+)
+# Part 29: SQL Interview Questions (100+)
 
 ## SQL Basics (Q1-Q20)
 
@@ -422,7 +422,7 @@ Window functions, CTEs (WITH clause), JSON improvements, invisible indexes, inst
 
 ---
 
-# Part 17: Hands-on SQL Exercises (30)
+# Part 30: Hands-on SQL Exercises (30)
 
 ## Beginner (Exercises 1-10)
 

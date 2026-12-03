@@ -1,5 +1,5 @@
 
-# Chapter 18: Interview Questions (60+)
+# Chapter 29: Interview Questions (60+)
 
 ---
 
@@ -343,7 +343,7 @@ void testConcurrentAccess() throws InterruptedException {
 
 ---
 
-# Chapter 19: Coding Problems (20 Exercises)
+# Chapter 30: Coding Problems (20 Exercises)
 
 ## Exercise 1: Producer-Consumer with BlockingQueue
 
@@ -927,9 +927,9 @@ public class ThreadPoolMonitor {
 
 ---
 
-# Chapter 20: Best Practices
+# Chapter 31: Best Practices
 
-## 20.1 Enterprise-Level Multithreading Best Practices
+## 31.1 Enterprise-Level Multithreading Best Practices
 
 ### 1. Always Use Thread Pools
 ```java

@@ -116,6 +116,8 @@ if (deadlockedThreadIds != null) {
 }
 ```
 
+> **Architect's Note:** The JVM's deadlock detector (`jstack`'s "Found one Java-level deadlock", `findDeadlockedThreads()`) sees only cycles through **monitors and `AbstractOwnableSynchronizer`-based locks** such as `ReentrantLock`. In enterprise systems the more common deadlocks run through *pools*: request threads holding DB connections while waiting on futures whose tasks need another DB connection; tasks in a fixed pool waiting on subtasks queued behind them in the same pool; semaphores and rate limiters. These never show up as "deadlock" in a dump - you find them by grouping threads by stack and asking "who holds the scarce resource, and what are they waiting for?" (worked example in Chapter 24.4, Case Study 3 in Chapter 27). A health indicator built on `findDeadlockedThreads()` is still worth having, but it is not proof of liveness.
+
 ## 13.5 Prevention Strategies
 
 ### Strategy 1: Lock Ordering (Break Circular Wait)
@@ -160,6 +162,8 @@ public boolean transferWithTimeout(Account from, Account to, double amount) {
     return false; // Retry later
 }
 ```
+
+> **Production Insight:** `tryLock` with timeout converts a permanent deadlock into a *failure you must handle*. The method above returns `false` - the caller now needs a policy: retry with jittered backoff (bounded attempts), or surface a retriable error to the client. Without jitter, contending threads retry in lock-step and you trade a deadlock for a livelock (13.6). Also note that real money transfers are protected by the database, not JVM locks: the same lock-ordering rule applies to rows (`SELECT ... FOR UPDATE` in ascending account-ID order), and databases resolve deadlocks by aborting one transaction - so the service must be ready to retry the aborted one.
 
 ### Strategy 3: Avoid Nested Locks
 ```java
@@ -255,6 +259,8 @@ public void detectThreadLeak() {
     }
 }
 ```
+
+> **Production Insight:** `Thread.activeCount()` returns only an *estimate* of live threads in the **current thread's thread group** - from a scheduler thread it can badly under-count. Use `ManagementFactory.getThreadMXBean().getThreadCount()` (JVM-wide) or simply the `jvm.threads.live` / `jvm.threads.peak` gauges that Micrometer/Spring Boot Actuator already export, and alert on *trend* (steady growth over hours) rather than a fixed threshold. Note that `ThreadInfo.toString()` truncates stack traces to 8 frames; for diagnosis, trigger a full dump (`jcmd <pid> Thread.print`) instead of logging thousands of truncated entries.
 
 ### Deadlock Prevention Checklist (Code Review)
 
@@ -409,6 +415,11 @@ across requests → memory leak + data leakage between users!
 ALWAYS use try-finally or interceptors to clean up ThreadLocal.
 ```
 
+> **Architect's Note:** Three refinements for production:
+> - **Clean up in a servlet `Filter` with `try/finally`, not only in `HandlerInterceptor.afterCompletion`.** Interceptors run only for requests that reach a Spring MVC handler; error dispatches, static resources and failures earlier in the filter chain can bypass them, leaving stale values on the thread (Chapter 27, Case Study 4 shows how that becomes a cross-tenant data leak).
+> - **`remove()`, not `set(null)`.** `set(null)` keeps the map entry alive; only `remove()` deletes it. In application servers with hot redeploy, a lingering entry whose value class was loaded by the webapp classloader pins the whole old classloader (Metaspace leak).
+> - **Context does not follow work to other threads.** `@Async`, executors and `CompletableFuture` stages start with empty ThreadLocals (or worse, a previous task's values). Propagate explicitly with a `TaskDecorator` (Chapter 21). With virtual threads, ThreadLocals still work, but per-thread caches multiplied by millions of threads become a memory problem; `ScopedValue` (final in JDK 25) is the long-term replacement for request context.
+
 ## 14.3 Producer-Consumer Pattern
 
 ```java
@@ -446,6 +457,8 @@ public class EventProcessingSystem {
     }
 }
 ```
+
+> **Architect's Note:** This is a good teaching example and a risky production design. Raw daemon threads started in `@PostConstruct` have no lifecycle: on shutdown they are killed mid-event, and up to 10,000 accepted events (each already acknowledged with HTTP 202) vanish. There is also no per-event error handling - an unexpected `RuntimeException` from `processEvent` kills that consumer thread permanently, silently reducing capacity from 5 to 4 to 0. Production version: consumers managed by a `SmartLifecycle` bean that stops intake first and drains with a bounded timeout (Chapter 23.4), a `try/catch` per event with metrics and dead-lettering, and a durable queue if accepted events must survive a restart.
 
 ## 14.4 Thread-Safe Singleton (Double-Checked Locking)
 
@@ -487,6 +500,8 @@ public enum ConnectionPoolSingleton {
     }
 }
 ```
+
+> **Production Insight:** In Spring applications you rarely need either pattern: singleton beans are created once, under the container's own locking, and safely published to all threads before the context is marked ready. Hand-written singletons holding resources (like a connection pool) also escape the container's lifecycle - nothing closes them on shutdown, and tests cannot replace them. Where you do need lazy, thread-safe initialization outside Spring, the **initialization-on-demand holder idiom** (`private static class Holder { static final X INSTANCE = new X(); }`) is simpler than double-checked locking and relies on the JVM's class-initialization guarantees.
 
 ## 14.5 Guarded Suspension
 
@@ -562,6 +577,8 @@ public record OrderEvent(
 // • Perfect for event objects, DTOs, and message payloads
 ```
 
+> **Architect's Note:** Records are **shallowly** immutable. A record component of type `List`, `Map`, array or any mutable class can still be mutated through the reference, and the record's `equals`/`hashCode` will change underneath any map that uses it as a key. For true thread-safe immutability, copy defensively in the compact constructor (`items = List.copyOf(items);`) and avoid array components (the builder example in 14.8 returns `byte[] body` through the accessor, which callers can modify). Also remember `final` field semantics only guarantee safe publication if `this` does not escape during construction.
+
 ## 14.7 Lock-Free State Management with AtomicReference
 
 ```java
@@ -602,6 +619,16 @@ public class DynamicConfig {
 //  - Feature flag systems (LaunchDarkly, Unleash)
 //  - Dynamic routing tables
 ```
+
+> **Architect's Note:** Look closely at `enableFeature()`: it calls `config.get()` four times. Another thread can swap the config between those reads, so the new object may be built from a *different* snapshot than the `expected` one - and the CAS can then succeed while silently discarding a concurrent change to `maxRetries` or `timeout`, or fail spuriously. The rule for CAS-based state: **read once into a local, derive the new value only from that local, CAS against that local**, and loop on failure - which is exactly what `updateAndGet` does for you:
+>
+> ```java
+> public void enableFeature() {
+>     config.updateAndGet(c -> new AppConfig(c.maxRetries(), c.timeout(), true));
+> }
+> ```
+>
+> Keep the update function pure; under contention it may run more than once.
 
 ## 14.8 Thread-Safe Builder Pattern
 
@@ -723,6 +750,13 @@ public class OrderController {
    notificationService.sendEmailNotification("...", "..."); // Async!
 ```
 
+> **Architect's Note:** Production rules for `@Async`, learned the hard way:
+> - **Know which executor you get.** Without an explicit executor bean, Spring Boot auto-configures `applicationTaskExecutor`, a `ThreadPoolTaskExecutor` with 8 core threads and an **unbounded queue** (`spring.task.execution.pool.queue-capacity` defaults to `Integer.MAX_VALUE`), so `max-size` never takes effect. A slow downstream then turns into an ever-growing queue and eventually an OOM (Chapter 27, Case Study 2). Set `spring.task.execution.pool.*` explicitly or define named executors per workload, as above.
+> - **`void` methods swallow failures.** Exceptions from `@Async void` methods go to the `AsyncUncaughtExceptionHandler` (by default: logged once at ERROR). Override `getAsyncUncaughtExceptionHandler()` to add metrics, or return `CompletableFuture` so callers can observe the outcome.
+> - **No transaction or security context crosses the boundary.** The async method runs outside the caller's transaction and may run *before it commits*. For "do X after the order is saved", use `@TransactionalEventListener(phase = AFTER_COMMIT)` (Chapter 21.4).
+> - **In-memory only.** Queued `@Async` work is lost on crash or deploy. If losing it is unacceptable, write to an outbox table or broker instead.
+> - **Virtual threads change the defaults.** With `spring.threads.virtual.enabled=true`, `@Async` runs on a `SimpleAsyncTaskExecutor` with *no concurrency limit* unless you set `spring.task.execution.simple.concurrency-limit`.
+
 ## 15.2 Parallel API Calls in Service Layer
 
 ```java
@@ -787,6 +821,12 @@ public class OrderEventConsumer {
 }
 ```
 
+> **Production Insight:** Kafka concurrency is a contract between threads, partitions and offsets:
+> - `concurrency` above the partition count (summed across all instances in the group) gives idle consumers; size partitions for the *maximum* parallelism you will ever need.
+> - Each listener thread must return to `poll()` within `max.poll.interval.ms` (default 5 minutes) or it is evicted and the group rebalances. Keep `max.poll.records x worst-case processing time` well below that limit.
+> - Handing records to another thread pool for "more parallelism" breaks both ordering and offset safety (offsets may be committed before processing finishes) and removes Kafka's built-in backpressure. If you need parallelism beyond partitions, use a key-ordered parallel consumer library rather than an ad-hoc executor.
+> - Delivery is at-least-once: rebalances and retries **will** re-deliver records, so handlers must be idempotent (Chapter 25.5).
+
 ## 15.4 Scheduled Tasks
 
 ```java
@@ -821,6 +861,13 @@ public class MaintenanceService {
 }
 ```
 
+> **Architect's Note:** Three things to decide for every `@Scheduled` method:
+> - **Thread budget.** Spring Boot's default scheduler has a *single* thread (`spring.task.scheduling.pool.size=1`), so one slow job delays every other scheduled job. Size the scheduler (as above, or via the property) and keep job bodies short.
+> - **Cluster semantics.** `@Scheduled` runs on **every replica**. With 6 pods, the 2 AM report is generated and sent 6 times. Use ShedLock (or a job framework with a shared job repository) to guarantee at most one concurrent execution across the cluster (Chapter 25.6), and make the job idempotent anyway.
+> - **Timezone and overlap.** Pin the cron `zone` explicitly (pods usually run in UTC; DST transitions skip or repeat local hours). With `fixedRate`, a run that exceeds the period is not executed concurrently by the same scheduler, but runs queue up and fire back-to-back once it finishes - prefer `fixedDelay` for jobs whose duration varies.
+>
+> The scheduler `ThreadFactory` above names threads with `System.nanoTime()`; prefer a counter-based name such as `scheduler-1`, `scheduler-2` so dumps are readable.
+
 ---
 
 # Chapter 16: Performance Optimization
@@ -842,6 +889,8 @@ C = compute time (how long thread uses CPU)
 Example: 4-core machine, API calls that take 200ms (180ms wait, 20ms compute)
 N = 4 × (1 + 180/20) = 4 × 10 = 40 threads for IO pool
 ```
+
+> **Architect's Note:** The formula answers "how many threads keep the CPU busy?" - but for IO pools the binding constraint is almost never the CPU. It is the downstream: the partner API's rate limit, the DB connection pool, the remote service's own thread pool. Size IO pools from **both** directions: Little's Law for the traffic you must carry (`rate x latency`), capped by what the downstream can accept. Then make the queue small and the rejection explicit. Chapter 19 contains complete worked examples, including fleet-wide totals across replicas.
 
 ### Production Configuration
 ```java
@@ -929,6 +978,8 @@ Decision Framework:
   5. Team familiarity matters → Choose what your team can debug!
 ```
 
+> **Architect's Note:** Since Java 21, the decision has shifted. Virtual threads give thread-per-request code most of the *scalability* benefit of reactive stacks for IO-bound services, with ordinary stack traces, `try/catch`, ThreadLocal-based frameworks and blocking JDBC. Reactive (WebFlux/Reactor) still has genuine advantages when you need **streaming with end-to-end backpressure** (server-sent events, large data pipelines, fan-in of many streams), rich time-based operators, or a fully non-blocking driver stack (R2DBC, reactive Kafka). What does *not* work well is mixing: blocking calls inside a reactive pipeline stall the event loop (if unavoidable, isolate them with `subscribeOn(Schedulers.boundedElastic())`), and reactive code wrapped in `.block()` on request threads gives you the costs of both models. Pick one model per service and make it explicit in the architecture decision record.
+
 ## 16.5 Virtual Threads Deep Dive (Project Loom, Java 21+)
 
 ```java
@@ -982,6 +1033,8 @@ Virtual Thread Caveats:
    Use: Executors.newVirtualThreadPerTaskExecutor()
 ```
 
+> **Architect's Note (version-specific):** Caveat 1 applies to **JDK 21-23**. JDK 24 (JEP 491) lets virtual threads unmount while holding a monitor, so blocking inside `synchronized` no longer pins the carrier; pinning remains for native/JNI frames. If you are on JDK 21 LTS, find real pinning with the JFR event `jdk.VirtualThreadPinned` rather than rewriting every `synchronized`; only those that guard blocking IO matter. For caveat 2, `ScopedValue` was preview in JDK 21-24 and became final in **JDK 25** (JEP 506). The bigger production risk is not in this list: virtual threads remove the implicit concurrency limit that a 200-thread pool used to impose on your database and partner APIs. Re-introduce limits explicitly (Chapter 22).
+
 ---
 
 # Chapter 17: Common Production Issues
@@ -1009,6 +1062,8 @@ for (int i = 0; i < 100; i++) {
 // 3. Use circuit breakers (Resilience4j)
 // 4. Monitor queue depth and active thread count
 ```
+
+> **Architect's Note:** The most dangerous form of starvation is **thread-pool-induced deadlock**: a task running in pool P submits a subtask to the *same* pool P and blocks waiting for it. When all workers are doing this, the subtasks sit in the queue behind the parents forever. It appears only under load (when the pool is full), passes every functional test, and is invisible to the JVM deadlock detector. Rules: never block on a future from inside a task of the pool that will execute it; use separate pools for parent and child stages; or compose asynchronously (`thenCompose`) instead of blocking. The same shape appears with connection pools (a thread holding a connection waits on work that needs another connection - Chapter 27, Case Study 3).
 
 ## 17.2 Memory Leaks with ThreadLocal
 
@@ -1045,6 +1100,27 @@ public ResponseEntity<Data> getData() {
 @Async("taskExecutor") // Bounded, managed thread pool
 public void refreshCache() { cacheService.refresh(); }
 ```
+
+> **Production Insight:** A pool alone does not fully fix this example: if every request triggers a refresh, 1,000 req/s still enqueue 1,000 refreshes per second - the queue fills or the cache is refreshed redundantly. Coalesce duplicate work: allow at most one in-flight refresh and let other callers skip (or share the same future).
+>
+> ```java
+> private final AtomicBoolean refreshing = new AtomicBoolean(false);
+>
+> public void refreshIfIdle() {
+>     if (refreshing.compareAndSet(false, true)) {          // only one wins
+>         try {
+>             refreshExecutor.execute(() -> {
+>                 try { cacheService.refresh(); }
+>                 finally { refreshing.set(false); }
+>             });
+>         } catch (RejectedExecutionException e) {
+>             refreshing.set(false);                        // do not get stuck "busy"
+>         }
+>     }
+> }
+> ```
+>
+> Caching libraries provide this out of the box (Caffeine's `refreshAfterWrite` refreshes asynchronously once per key while serving the old value).
 
 ## 17.4 Blocking Operations in Reactive/Async Pipelines
 
@@ -1142,6 +1218,8 @@ public MeterBinder hikariMetrics(HikariDataSource ds) {
 // When leak-detection-threshold is set, HikariCP logs a WARNING if a connection
 // is held for more than 10 seconds — this catches forgotten close() calls.
 ```
+
+> **Production Insight:** With Spring Boot Actuator and Micrometer on the classpath, HikariCP metrics are registered automatically (`hikaricp_connections_active`, `hikaricp_connections_idle`, `hikaricp_connections_pending`, `hikaricp_connections_acquire_seconds`, `hikaricp_connections_usage_seconds`, `hikaricp_connections_timeout_total`), so hand-written gauges like the sketch above are rarely needed. The two signals that matter most: **pending > 0 sustained** (threads are queuing for connections - check pool size against Little's Law and look for long-held connections) and **usage time p99** (how long code holds a connection; long holds usually mean remote calls inside `@Transactional`). Lowering `connection-timeout` to a few seconds is a deliberate choice: it converts a silent pile-up into fast, visible errors that circuit breakers and alerts can act on.
 
 ---
 
@@ -1288,5 +1366,13 @@ public class OrderController {
 | `CompletableFuture.allOf()` | Parallel independent calls | Sequential dependencies |
 | `BlockingQueue` + consumers | High-throughput processing | Simple one-off tasks |
 | `ThreadPoolTaskExecutor` | Always in production | Never create raw threads |
+
+> **Architect's Note: hardening this build for production.** The exercise demonstrates the moving parts; before it carries real orders, an architect would require:
+> - **Explicit executors everywhere.** Step 2 calls `supplyAsync` without an executor, so payment and inventory calls run on the common pool. Pass a dedicated IO executor, and avoid blocking `join()` inside a pooled `@Async` task (prefer `thenCombine` and return the composed future).
+> - **Timeouts and failure policy.** Both remote calls need client-level timeouts; a payment success combined with an inventory failure needs a compensating action (refund/void) - this is a saga, not just two parallel calls.
+> - **Idempotency.** `POST /api/orders` returns 202 before work completes, so clients will retry. Accept an `Idempotency-Key` header and enforce it with a unique constraint (Chapter 25.5).
+> - **Durability.** Orders accepted into an in-memory queue or `@Async` queue are lost on restart. Persist the order (status `RECEIVED`) in the request transaction and process it from an outbox/broker.
+> - **Lifecycle.** Step 3's raw daemon threads should be a `SmartLifecycle` component that stops intake and drains on shutdown (Chapter 23); the `@Async` executor needs a bounded queue and a rejection strategy chosen for its caller.
+> - **Observability.** Pool metrics, queue wait time, rejection counters, and a trace ID propagated into async work via a `TaskDecorator` (Chapters 21 and 24).
 
 ---

@@ -27,9 +27,20 @@
 15. [Multithreading in Spring Boot Applications](#chapter-15-multithreading-in-spring-boot-applications)
 16. [Performance Optimization](#chapter-16-performance-optimization)
 17. [Common Production Issues](#chapter-17-common-production-issues)
-18. [Interview Questions (60+)](#chapter-18-interview-questions)
-19. [Coding Problems (20 Exercises)](#chapter-19-coding-problems)
-20. [Best Practices](#chapter-20-best-practices)
+18. [Build It Yourself - Async Order Processing System](#chapter-18-build-it-yourself--async-order-processing-system)
+19. [Capacity Planning and Thread Pool Sizing](#chapter-19-capacity-planning-and-thread-pool-sizing)
+20. [Resilience Patterns: Bulkheads, Backpressure, Timeouts and Cancellation](#chapter-20-resilience-patterns-bulkheads-backpressure-timeouts-and-cancellation)
+21. [Context Propagation Across Threads](#chapter-21-context-propagation-across-threads)
+22. [Virtual Threads and Structured Concurrency in Production](#chapter-22-virtual-threads-and-structured-concurrency-in-production)
+23. [Graceful Shutdown and Executor Lifecycle](#chapter-23-graceful-shutdown-and-executor-lifecycle)
+24. [Observability and Production Diagnostics](#chapter-24-observability-and-production-diagnostics)
+25. [Distributed Concurrency Control](#chapter-25-distributed-concurrency-control)
+26. [Testing Concurrent Code](#chapter-26-testing-concurrent-code)
+27. [Production Incident Case Studies](#chapter-27-production-incident-case-studies)
+28. [Architect's Decision Matrix and Design Review Checklist](#chapter-28-architects-decision-matrix-and-design-review-checklist)
+29. [Interview Questions (60+)](#chapter-29-interview-questions)
+30. [Coding Problems (20 Exercises)](#chapter-30-coding-problems)
+31. [Best Practices](#chapter-31-best-practices)
 
 ---
 
@@ -195,6 +206,8 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 
 > **Senior Engineer Perspective:** Virtual threads (Project Loom) are a game-changer for IO-bound workloads. They eliminate the need for reactive programming frameworks (WebFlux, RxJava) in many scenarios by making blocking calls cheap. However, they do NOT help with CPU-bound tasks — for those, the number of platform threads (= CPU cores) remains the bottleneck.
 
+> **Architect's Note:** The "~1 MB per platform thread" figure is *reserved virtual address space* for the stack (`-Xss`), not memory committed up front; pages are committed as the stack actually grows. The practical ceilings on platform threads in production are usually something else: the container's `pids.max` limit, the user process limit (`ulimit -u`), native memory for thread structures, and - most importantly - context-switch and scheduling overhead once runnable threads far exceed cores. When a JVM dies with `OutOfMemoryError: unable to create native thread`, the heap is often fine; check thread count (`jcmd <pid> Thread.print | grep -c '^"'`), pids limits, and native memory first.
+
 ---
 
 ## 1.2 Why Multithreading is Needed
@@ -268,6 +281,8 @@ public class DashboardService {
 }
 ```
 
+> **Architect's Note:** This snippet is fine for illustrating the latency win, but three details make it unsafe as production code: (1) `supplyAsync` without an executor runs blocking HTTP calls on `ForkJoinPool.commonPool()` (shared by the whole JVM, sized `cores - 1`); (2) there is no timeout, so one hung dependency hangs the request thread forever; (3) one failure fails the whole dashboard. The production shape is: dedicated IO executor (or virtual threads), client-level timeouts derived from the request deadline, and per-call fallbacks for non-critical data. See Chapters 20 and 27 (Case Study 1).
+
 ### Use Case 3: Batch Processing
 ```java
 @Service
@@ -293,6 +308,8 @@ public void consume(OrderEvent event) {
     orderProcessor.process(event);
 }
 ```
+
+> **Production Insight:** Kafka parallelism is capped by the partition count, not by the `concurrency` attribute. With 3 partitions and `concurrency = "5"`, two listener threads sit idle. Ordering is guaranteed only *within* a partition, so the record key you choose (e.g., `orderId`) decides which events are processed sequentially. Scaling consumers therefore starts with a partitioning decision made at topic-design time - increasing partitions later changes key-to-partition mapping and can break per-key ordering during the transition.
 
 ---
 
@@ -358,6 +375,8 @@ A **thread** is a lightweight unit of execution **within a process**. Threads wi
 | **Crash Impact** | One process crash doesn't affect others | One thread crash can kill the entire process |
 | **Isolation** | Full isolation | No memory isolation between threads |
 | **Example** | Two separate JVM instances | Multiple threads inside one Spring Boot app |
+
+> **Architect's Note:** "One thread crash kills the process" needs precision. An *uncaught exception* terminates only the thread it was thrown in; the JVM keeps running (and inside an `ExecutorService` the worker is replaced, or with `submit()` the exception is silently stored in the `Future`). What really threatens the whole process is shared-fate failure: `OutOfMemoryError` thrown in one thread leaving shared data structures half-updated, a thread that dies while holding a `ReentrantLock` it never unlocks, or a leaked native resource. Production rules: install a `Thread.setDefaultUncaughtExceptionHandler` that logs and counts, consider `-XX:+ExitOnOutOfMemoryError` so the orchestrator restarts a corrupted JVM cleanly, and never assume a dead background thread will be noticed without a metric or health check.
 
 ### Context Switching
 
@@ -492,6 +511,8 @@ Use THREADS (within one JVM) when:
   ✓ Low-latency requirements (IPC overhead too high)
   → This is why web servers use thread pools, not process pools
 ```
+
+> **Architect's Note:** Threads share fate; processes do not. That is the real trade-off behind "separate deployable vs separate thread pool". If two workloads must not be able to starve each other (e.g., a batch export and the checkout API), thread-pool bulkheads inside one JVM protect *threads* but not *heap, GC pauses or CPU*. A runaway export can still trigger long GC pauses that hurt checkout latency. When the isolation requirement includes memory and CPU, separate the workloads into different processes (or at least different deployments of the same service with different routing).
 
 ---
 
@@ -716,6 +737,8 @@ Deadlock detected       → Fix lock ordering or use tryLock with timeout
 
 > **Senior Engineer Tip:** Take 3 thread dumps 5–10 seconds apart. Compare them. Threads that are stuck in the same state across all 3 dumps are the problem threads. Threads that change state are just doing normal work.
 
+> **Production Insight:** In Kubernetes, prepare thread-dump access *before* the incident. `kubectl exec <pod> -- jcmd 1 Thread.print > dump.txt` works only if the image ships a JDK (not just a minimal JRE) and `jcmd` runs as the same user as the JVM. Alternatives that need no tooling in the image: `kill -3 1` (dump goes to stdout, i.e. the pod logs), Spring Boot Actuator's `/actuator/threaddump` endpoint (secure it), or an ephemeral debug container sharing the process namespace. Also note: `jstack`/`Thread.print` do **not** list virtual threads - use `jcmd <pid> Thread.dump_to_file` on JDK 21+.
+
 ---
 
 # Chapter 4: Creating Threads in Java
@@ -856,6 +879,8 @@ V result = future.get(timeout, unit);      // Block with timeout
 
 → **Solution: CompletableFuture** (Chapter 10)
 
+> **Architect's Note:** `future.cancel(true)` on a `Future` returned by `ExecutorService.submit()` interrupts the worker thread - but the task stops only if its code reacts to interruption (blocking JDK calls like `sleep`, `take`, `lockInterruptibly`; or explicit `isInterrupted()` checks). A thread blocked in a classic socket read or a JDBC call usually ignores the interrupt. And `get(5, SECONDS)` throwing `TimeoutException` does *not* cancel anything: the task keeps running and keeps holding its pool thread unless you call `cancel(true)` yourself. Chapter 20.4 covers the full cancellation model.
+
 ---
 
 ## 4.4 ExecutorService
@@ -930,9 +955,11 @@ public class ExternalApiService {
 }
 ```
 
----
+> **Architect's Note:** Three production details hide in this example:
+> - `ThreadFactoryBuilder` is from **Guava**, not the JDK. On Java 21+ the JDK equivalent is `Thread.ofPlatform().name("api-call-", 0).daemon(true).factory()`.
+> - `execute(runnable)` vs `submit(runnable)` handle failures differently. With `execute`, an uncaught exception reaches the thread's `UncaughtExceptionHandler` (and is logged). With `submit`, the exception is captured inside the returned `Future` - if nobody calls `get()`, the failure is **silently lost**. Fire-and-forget work should use `execute` or attach explicit error handling.
+> - The loop calls `f.get(5, SECONDS)` sequentially, so the worst-case wait is `N x 5 s`, not 5 s. Use one overall deadline (compute the remaining time before each `get`) or `invokeAll(tasks, timeout, unit)`, which cancels tasks that have not completed when the timeout expires.
 
-## 4.5 CompletableFuture (Modern Approach)
 
 ### What
 Introduced in **Java 8**, `CompletableFuture<T>` is a powerful, non-blocking, composable asynchronous programming model.
@@ -985,6 +1012,8 @@ public class OrderAggregatorService {
 | Combining | No | No | Manual | **Yes** (`thenCombine`, `allOf`) |
 | Non-blocking | No | `get()` blocks | `get()` blocks | **Yes** (callbacks) |
 | Production use | ❌ Avoid | ⚠️ Limited | ✅ Good | ✅ **Best** |
+
+> **Architect's Note:** "Best" assumes you always pass an explicit executor. `CompletableFuture` is excellent for *composition*, but it has two production sharp edges that the table hides: `cancel(true)` does not interrupt the running task, and `orTimeout` completes the future without stopping the underlying work. On Java 21+, for straightforward "call A, B, C in parallel and wait", plain blocking code on virtual threads (or structured concurrency once it is final) is often simpler to read, debug and cancel. Choose the model your team can operate at 3 a.m.
 
 ### Thread.start() Internals: What Actually Happens
 
@@ -1065,6 +1094,8 @@ Daemon threads:                        Non-daemon threads:
    Set daemon=true for fire-and-forget background tasks.
 ```
 
+> **Architect's Note:** Daemon status only decides whether a thread *blocks JVM exit*. It is not a shutdown strategy. Marking workers as daemon means that on SIGTERM any in-flight work is abandoned mid-way with no `finally` blocks. For work that matters, keep the threads in a managed executor, stop intake on shutdown, and drain with a bounded `awaitTermination` (Chapter 23). Note also that **virtual threads are always daemon threads** - an application whose only live threads are virtual will exit immediately after `main` returns (Spring Boot offers `spring.main.keep-alive=true` for this case).
+
 ### Handling InterruptedException: The Right Way
 
 `InterruptedException` is how Java signals a thread to stop. Handling it correctly is a mark of senior engineering:
@@ -1114,6 +1145,8 @@ try {
 ```
 
 > **Why restoring the interrupt flag matters:** When `InterruptedException` is thrown, the interrupt flag is automatically cleared. If you don't restore it with `Thread.currentThread().interrupt()`, higher-level code (like ExecutorService.shutdownNow()) has no way to know the thread was interrupted.
+
+> **Production Insight:** The most common way interrupts get lost in real code is not an empty catch block - it is a broad `catch (Exception e)` around a call that can throw `InterruptedException`, typically followed by a retry loop. The thread then keeps retrying during shutdown until Kubernetes sends SIGKILL. In code review, every `catch (Exception e)` that wraps blocking calls should either rethrow, or check `if (e instanceof InterruptedException) { Thread.currentThread().interrupt(); return; }`. Retry libraries (Spring Retry, Resilience4j) should be configured not to retry on `InterruptedException`.
 
 ### Thread Creation: Common Anti-Patterns in Production
 

@@ -1,4 +1,4 @@
-# Part 12: 50+ Coding Interview Problems Using Streams
+# Part 25: 50+ Coding Interview Problems Using Streams
 
 ## Easy Problems
 
@@ -654,9 +654,9 @@ Optional<Map.Entry<Character, Long>> maxChar = str.chars()
 
 ---
 
-# Part 13: Stream Best Practices
+# Part 26: Stream Best Practices
 
-## 13.1 When NOT to Use Streams
+## 26.1 When NOT to Use Streams
 
 ```
 DO NOT use streams when:
@@ -687,7 +687,7 @@ for (int i = 0; i < list.size(); i++) {
 }
 ```
 
-## 13.2 Readability Considerations
+## 26.2 Readability Considerations
 
 ```java
 // BAD: Dense, unreadable stream
@@ -714,7 +714,7 @@ List<String> topITEmployees = employees.stream()
     .collect(Collectors.toList());
 ```
 
-## 13.3 Performance Pitfalls
+## 26.3 Performance Pitfalls
 
 | Pitfall | Problem | Solution |
 |---|---|---|
@@ -725,7 +725,7 @@ List<String> topITEmployees = employees.stream()
 | Not closing resource streams | Memory/resource leak with `Files.lines()` | Always use try-with-resources |
 | Overusing parallel streams | Thread overhead > computation benefit | Only for large CPU-bound work |
 
-## 13.4 Debugging Streams
+## 26.4 Debugging Streams
 
 ```java
 // Technique 1: Use peek() for logging
@@ -751,7 +751,7 @@ List<String> result = mapped.collect(Collectors.toList());
 
 ---
 
-# Part 14: Common Interview Questions
+# Part 27: Common Interview Questions
 
 ## Q1: What is lazy evaluation in Java Streams?
 
@@ -846,7 +846,7 @@ list.stream().map(wrap(this::methodThatThrows)).collect(Collectors.toList());
 
 ---
 
-# Part 15: Practice Section
+# Part 28: Practice Section
 
 ## 30 Additional Coding Problems (Without Solutions)
 

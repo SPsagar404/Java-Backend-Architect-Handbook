@@ -95,6 +95,8 @@ Java 8 added `spliterator()` to enable parallel streams. A Spliterator can split
 
 **Production Tip:** `ArrayList.spliterator()` supports efficient splitting (divides array in half). `LinkedList.spliterator()` splits poorly (must traverse to find midpoint). This is why parallel streams on `ArrayList` are 2-5x faster than on `LinkedList`.
 
+> **Architect's Note:** In a server, `parallelStream()` runs on the JVM-wide `ForkJoinPool.commonPool()`, which by default has (available processors - 1) threads and is shared by every request, every library and every `CompletableFuture.supplyAsync` without an explicit executor. One request doing blocking I/O inside a parallel stream can starve all the others. In containers, "available processors" is derived from the CPU limit, so a pod limited to 2 CPUs gets a common pool of 1 thread. Use parallel streams only for CPU-bound work on large, well-splitting sources (arrays, `ArrayList`, `HashMap` key sets), never for I/O, and measure the gain (Chapter 23).
+
 ---
 
 ## 2.2 Collection\<E\> Interface
@@ -153,6 +155,8 @@ public class NotificationService {
 }
 ```
 
+> **Production Insight:** A method that accepts `Collection<User>` and calls `removeIf()` silently mutates the caller's data. If the caller passed `List.of(...)` or `Stream.toList()` it fails at runtime with `UnsupportedOperationException`; if the caller passed a Hibernate-managed collection (`PersistentBag`, `PersistentSet`) it can schedule orphan deletes at flush time. Treat incoming collections as read-only and return a new collection instead of mutating parameters.
+
 ### Deep Theory: The UnsupportedOperationException Contract
 
 The Collection interface includes methods like `add()`, `remove()`, `clear()`, but NOT all implementations support them. Immutable collections throw `UnsupportedOperationException`:
@@ -167,6 +171,19 @@ immutable.add("D"); // UnsupportedOperationException!
 ```
 
 **Why this design?** To avoid an explosion of sub-interfaces (ReadableCollection, WritableCollection, etc.). This is a trade-off: compile-time type safety is sacrificed for interface simplicity.
+
+> **Production Insight:** Because mutability is not visible in the type, it becomes a hidden part of every API contract. A classic outage: a shared library changes a method from returning `new ArrayList<>(...)` to `List.of(...)`; every caller that did `result.add(...)` now throws `UnsupportedOperationException` -- at runtime, in production, with no compile error. Two rules prevent this: (1) document in Javadoc whether a returned collection is modifiable, and (2) if you need to mutate something you did not create, copy it first: `List<Item> mine = new ArrayList<>(received);`. See Chapter 18 for the full unmodifiable spectrum.
+
+> **Production Insight:** The "optional operation" contract is where refactors break. Replacing `.collect(Collectors.toList())` with Java 16's `.toList()` looks harmless, but the result becomes unmodifiable and any downstream `add()`/`sort()` now fails at runtime, not compile time. The immutable factories also reject nulls aggressively: `List.of("a").contains(null)` throws `NullPointerException`.
+
+| Factory / wrapper | Mutable? | Nulls allowed? | Copy or view? |
+|---|---|---|---|
+| `new ArrayList<>(src)` | Yes | Yes | Copy |
+| `Collectors.toList()` | Yes (unspecified, ArrayList today) | Yes | Copy |
+| `Stream.toList()` (16+) | No | Yes | Copy |
+| `List.of()` / `List.copyOf()` | No | No (NPE on create and on `contains(null)`) | Copy |
+| `Collections.unmodifiableList()` | No | Yes | View (sees source changes) |
+| `Arrays.asList()` | `set()` only | Yes | View over the array |
 
 ### Interview Question for Chapter 2
 
@@ -215,6 +232,20 @@ public class OrderService {
 }
 ```
 
+> **Architect's Note:** Every `List` returned from a REST endpoint is a memory and latency liability proportional to its size. Validate `size` with `@Max` (or rely on Spring Data's `spring.data.web.pageable.max-page-size`, default 2000), and never expose repository methods like `findByCustomerId()` that return an unbounded `List` for a key that can grow without limit. A single "customer with 400k orders" will turn into a multi-hundred-MB JSON response, a long GC pause, and a timeout at the gateway.
+
+```java
+@Validated
+@RestController
+public class ProductController {
+    @GetMapping("/api/products")
+    public List<ProductDTO> getProducts(@RequestParam(defaultValue = "0") @Min(0) int page,
+                                        @RequestParam(defaultValue = "20") @Max(200) int size) {
+        return productService.findAll(page, size); // hard ceiling on response size
+    }
+}
+```
+
 ### Key Methods Unique to List
 ```java
 // Positional access
@@ -259,6 +290,8 @@ List<String> safeSub = new ArrayList<>(original.subList(1, 4));
 ```
 
 **Production Scenario:** A developer returned `list.subList(0, 10)` from a service method. The caller stored it. Later, the original list was cleared. The subList now threw CME on every access, causing intermittent 500 errors.
+
+> **Architect's Note:** `subList` also causes a quieter failure: **memory retention**. A view holds a reference to its parent, so caching "the top 10" via `bigList.subList(0, 10)` keeps the entire million-element parent list alive for as long as the cache entry lives. Heap dumps show a huge `ArrayList` retained by a tiny `SubList`. Any view (`subList`, `keySet()`, `values()`, `entrySet()`, `Collections.unmodifiableXxx`) that outlives the method that created it should be copied: `List.copyOf(bigList.subList(0, 10))`.
 
 ---
 
@@ -326,6 +359,14 @@ public class DataImportService {
 }
 ```
 
+> **Production Insight:** Two subtle issues in deduplication code like `DataImportService`: (1) `toLowerCase()` without an argument uses the JVM default locale -- on a server with a Turkish locale, `"TITLE@X.COM".toLowerCase()` produces a dotless `i` and two "identical" emails no longer match; use `toLowerCase(Locale.ROOT)`. (2) An in-memory `Set` only deduplicates within one invocation on one pod. Across retries, restarts, and replicas, uniqueness must be enforced by a database unique constraint or an idempotency-key store -- the `Set` is an optimization, not the guarantee.
+
+```java
+String normalized = customer.getEmail().trim().toLowerCase(Locale.ROOT);
+if (processedEmails.add(normalized)) { ... }
+// plus, in the schema: CREATE UNIQUE INDEX ux_customer_email ON customer (lower(email));
+```
+
 ### Sub-interfaces
 - **SortedSet\<E\>**: Elements maintained in sorted order. Provides `first()`, `last()`, `headSet()`, `tailSet()`, `subSet()`.
 - **NavigableSet\<E\>** (Java 6+): Extends SortedSet with navigation methods: `lower()`, `floor()`, `ceiling()`, `higher()`, `pollFirst()`, `pollLast()`.
@@ -363,6 +404,8 @@ Set<String> added = new HashSet<>(newPerms);   added.removeAll(oldPerms);
 Set<String> removed = new HashSet<>(oldPerms); removed.removeAll(newPerms);
 auditLog.record(role, added, removed);
 ```
+
+> **Production Insight:** Bulk set operations have a hidden performance trap. `AbstractSet.removeAll(c)` chooses its strategy by size: when the set is not larger than `c`, it iterates the set and calls `c.contains(e)` for each element. If `c` is a `List`, each `contains` is O(m), so the operation degrades to O(n x m) -- seconds instead of milliseconds for collections of ~100K elements. `retainAll` always calls `c.contains`. Always pass a `Set` as the argument: `set.removeAll(new HashSet<>(list))`. For very large id sets (millions), push the set algebra into the database (`EXCEPT`, anti-joins) or use compressed bitmaps such as RoaringBitmap (Chapter 22).
 
 ---
 
@@ -432,6 +475,18 @@ public class EmailQueueService {
 }
 ```
 
+> **Architect's Note:** `EmailQueueService` is a teaching example, not a production design. It has three defects that surface under real load: (1) `LinkedList` is accessed by HTTP threads (`offer`) and the scheduler thread (`poll`) with no synchronization, so elements are lost or the list is corrupted; (2) the queue lives on the heap, so every redeploy or pod eviction drops pending emails; (3) re-queuing on failure with no retry limit turns one poison message into an infinite loop and the unbounded queue grows until `OutOfMemoryError`. In-process, use a bounded `BlockingQueue` with a retry counter; across restarts, use a durable broker (Kafka, RabbitMQ, SQS) with a dead-letter queue.
+
+```java
+private final BlockingQueue<EmailRequest> queue = new ArrayBlockingQueue<>(10_000);
+
+public boolean queueEmail(EmailRequest r) {
+    return queue.offer(r); // false = back-pressure: return 429/503, do not block the request thread
+}
+```
+
+---
+
 ---
 
 ## 2.6 Deque\<E\> Interface
@@ -447,6 +502,8 @@ It can be used as both a **Queue (FIFO)** and a **Stack (LIFO)**, making it more
 - Undo/redo functionality
 - Sliding window algorithms
 - Browser history (back/forward)
+
+> **Production Insight:** `ConfigurationService.updateConfig()` writes the cache before the database. If `save()` fails, this pod serves a value that was never persisted; and in a 6-replica deployment, the other 5 pods never see the change at all. Persist first, then publish an invalidation (Spring Cloud Bus, Redis pub/sub, or a short TTL) so every instance converges. Likewise, `ReportService` pulls the whole `orders` table into heap to count it -- a `GROUP BY` query returns the same `Map<String, Long>` with a few KB of traffic instead of the full table.
 
 ### Key Methods
 ```java
@@ -490,6 +547,8 @@ Reasons:
 
 **Rule:** Always use `ArrayDeque` instead of `LinkedList` for Stack/Queue behavior. The only exception is when you need null elements (ArrayDeque forbids nulls).
 
+> **Production Insight:** `ArrayDeque` grows by doubling but never shrinks. A deque used as a work buffer that briefly held 2M elements during a traffic spike keeps a 2M-slot array (about 8 MB with compressed oops) for the rest of the JVM's life. For long-lived buffers with bursty load, either bound the size or replace the instance after the burst drains.
+
 ### Enterprise Usage
 ```java
 @Service
@@ -512,6 +571,10 @@ public class AuditTrailService {
     }
 }
 ```
+
+> **Architect's Note:** `AuditTrailService` is a Spring singleton shared by all request threads, and `ArrayDeque` is not thread-safe -- concurrent `addFirst()`/`removeLast()` calls corrupt `head`/`tail`. Do not "fix" it with `ConcurrentLinkedDeque` either: its `size()` is O(n) and not atomic with the add, so the size check becomes both slow and racy. A bounded `LinkedBlockingDeque(1000)` (drop the oldest when `offerFirst()` returns false) or a `synchronized` wrapper around the `ArrayDeque` is the correct choice for a bounded in-memory history.
+
+---
 
 ---
 
@@ -635,6 +698,24 @@ multiMap.computeIfAbsent("category", k -> new ArrayList<>()).add("item2");
 
 // WRONG approach (NPE if key doesn't exist):
 multiMap.get("category").add("item1"); // NullPointerException!
+```
+
+> **Architect's Note:** Three subtle semantics of these methods cause real bugs:
+> 1. `putIfAbsent(id, loadFromDB())` evaluates `loadFromDB()` **on every call**, even when the key is present -- Java evaluates arguments eagerly. Use `computeIfAbsent(id, this::loadFromDB)` so the loader runs only on a miss.
+> 2. A remapping function that returns `null` **removes** the mapping in `compute`, `computeIfPresent` and `merge`. This is useful for "decrement and delete at zero", and surprising if accidental.
+> 3. `getOrDefault(k, def)` on `HashMap` returns `null`, not `def`, when the key is present but explicitly mapped to `null`. Avoid storing `null` values in maps; `ConcurrentHashMap` forbids them for exactly this reason.
+
+> **Architect's Note:** The mapping function passed to `computeIfAbsent()` must be short and must not modify the same map. On `HashMap` (Java 9+) a re-entrant modification throws `ConcurrentModificationException`; on `ConcurrentHashMap` it throws `IllegalStateException: Recursive update` (Java 9+) or could livelock on Java 8. The function also runs while the bin is locked in `ConcurrentHashMap`, so a remote call inside `computeIfAbsent()` blocks every other writer that hashes to that bin. Load expensive values outside the map, or store a future so the lock is held only long enough to insert it.
+
+```java
+// BAD: remote call executes while the CHM bin lock is held
+prices.computeIfAbsent(sku, k -> pricingClient.fetch(k));
+
+// BETTER: Caffeine AsyncLoadingCache stores a CompletableFuture; the load runs on an executor
+AsyncLoadingCache<String, Price> prices = Caffeine.newBuilder()
+    .maximumSize(50_000)
+    .expireAfterWrite(Duration.ofMinutes(5))
+    .buildAsync(pricingClient::fetch);
 ```
 
 ### Interview Questions for Chapter 2

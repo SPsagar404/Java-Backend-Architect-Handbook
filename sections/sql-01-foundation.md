@@ -25,8 +25,21 @@
 13. Stored Procedure Production Examples
 14. Database Performance Tuning
 15. Common Production Issues
-16. Interview Questions (100+)
-17. Hands-on SQL Exercises (30)
+16. Build It Yourself -- E-Commerce Database
+17. How MySQL Stores and Finds Your Data (InnoDB Internals)
+18. Indexing in Depth -- Designing the Right Index
+19. Reading EXPLAIN Like a Pro
+20. Joins, Subqueries and Query Rewriting
+21. Locking and MVCC in Depth
+22. Transactions in Practice
+23. Data Types and Schema Design Rules
+24. Advanced SQL Patterns You Will Actually Use
+25. Scaling MySQL -- Replication, Partitioning and Sharding
+26. Online Schema Changes and Migrations
+27. Backup, Recovery and Security
+28. Production Playbook and Quick Revision
+29. Interview Questions (100+)
+30. Hands-on SQL Exercises (30)
 
 ---
 

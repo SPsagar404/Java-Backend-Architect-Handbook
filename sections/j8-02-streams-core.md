@@ -26,6 +26,10 @@ List<OrderDTO> activeOrders = orders.stream()
 
 > **Interview Tip:** `stream()` is the most commonly used stream creation method. It creates a sequential stream, meaning elements are processed one at a time in encounter order.
 
+> **Architect's Note:** `orderRepository.findAll().stream().filter(...)` is the most common performance anti-pattern in Spring code. `findAll()` loads **every row** into the heap and the persistence context *before* the stream starts, so the filter saves nothing. Push the predicate into the query (derived query, `@Query`, Specification or Querydsl) and stream only the result: `orderRepository.findByStatus(OrderStatus.ACTIVE, pageable)`. Use `stream()` for in-memory shaping, not as a query language.
+
+> **Production Insight:** Modifying the source collection while its stream runs (for example `list.stream().forEach(x -> list.remove(...))`) causes `ConcurrentModificationException` for `ArrayList`/`HashMap` sources, which are *fail-fast*. For concurrent collections (`ConcurrentHashMap`, `CopyOnWriteArrayList`) it silently gives a *weakly consistent* view. Neither is a design: collect first, then modify.
+
 ## 3.2 Collection.parallelStream()
 
 ### Syntax & Explanation
@@ -48,6 +52,8 @@ List<Report> monthlyReports = rawDataList.parallelStream()
 ```
 
 > **Interview Discussion:** `parallelStream()` uses a shared `ForkJoinPool.commonPool()` by default. Be cautious: it can actually be SLOWER for small datasets or I/O-bound operations due to thread management overhead. The threshold is typically around 10,000+ elements with CPU-intensive operations.
+
+> **Production Insight:** The common pool has `Runtime.availableProcessors() - 1` worker threads, and the calling thread also helps. In containers, `availableProcessors()` follows the cgroup CPU limit (JDK 10+, backported to 8u191). A pod limited to 2 CPUs therefore gets **one** common-pool worker for the entire JVM. You can change the size with `-Djava.util.concurrent.ForkJoinPool.common.parallelism=N`, but that changes behaviour JVM-wide, including for `CompletableFuture.*Async` calls that pass no executor. Size it deliberately, or keep parallel work off the common pool.
 
 ## 3.3 Stream.of()
 
@@ -119,6 +125,8 @@ Map<String, String> rowMap = IntStream.range(0, headers.length)
 
 > **Interview Discussion:** For primitive arrays, `Arrays.stream()` returns specialized streams (`IntStream`, `LongStream`, `DoubleStream`) which avoid autoboxing overhead and provide additional methods like `sum()`, `average()`.
 
+> **Architect's Note:** The CSV example above is fine for trusted, simple data, but `line.split(",")` is **not a CSV parser**. It breaks on quoted fields (`"Smith, John"`), escaped quotes and embedded newlines, and `split` drops trailing empty strings unless you call `split(",", -1)`. For files from customers or partners, use a real parser (Apache Commons CSV, Jackson `CsvMapper`, OpenCSV) and stream its records. Also note that `Arrays.asList(array)` is a *fixed-size view* backed by the array (`add` throws, `set` writes through), while `Arrays.stream(array)` is a read-only pipeline.
+
 ## 3.5 Files.lines()
 
 ### Syntax & Explanation
@@ -160,6 +168,8 @@ try (Stream<String> logLines = Files.lines(Paths.get("/var/log/app.log"))) {
 ```
 
 > **Interview Tip:** Always use try-with-resources with `Files.lines()` because it opens a file handle. Forgetting to close can cause resource leaks. The stream is lazy, so the entire file is NOT loaded into memory.
+
+> **Production Insight:** Three facts about `Files.lines` that matter in production. (1) It decodes as **UTF-8 by default**. A single invalid byte throws `UncheckedIOException` (wrapping `MalformedInputException`) **in the middle of the terminal operation**, not when the file is opened, so a `catch (IOException)` around `Files.lines(...)` alone does not catch it. (2) The same handle-leak rule applies to `Files.list`, `Files.walk` and `Files.find`. A scheduled job that forgets try-with-resources ends in `Too many open files` after a few days (Part 23.5). (3) Since JDK 9 the stream splits well for parallel processing with UTF-8 / ISO-8859-1 / US-ASCII, because it uses a memory-mapped spliterator. Before JDK 9 it split poorly.
 
 ## 3.6 Stream.generate()
 
@@ -237,6 +247,15 @@ Stream.iterate(new long[]{0, 1}, f -> new long[]{f[1], f[0] + f[1]})
 
 > **Interview Tip:** `Stream.iterate()` differs from `Stream.generate()` in that each element depends on the previous one. The Java 9 version with a predicate replaces many `for` loop patterns.
 
+> **Architect's Note:** The date-range example above calls `LocalDate.now()` **on every predicate evaluation**. Around midnight, the boundary can move halfway through the pipeline, and the code cannot be tested deterministically. Capture "today" once from an injected `Clock`, or use `LocalDate.datesUntil` (Java 9):
+>
+> ```java
+> LocalDate today = LocalDate.now(clock);                          // one consistent "now", testable
+> List<LocalDate> last30Days = today.minusDays(29).datesUntil(today.plusDays(1)).toList();
+> ```
+>
+> Also: `Stream.generate` and the 2-argument `iterate` are infinite. Put a bounding operation (`limit`, `takeWhile`) **immediately after the source**. A `sorted()` or `collect()` placed before the bound never terminates and ends in `OutOfMemoryError`.
+
 ### Stream Creation Summary Table
 
 | Method | Source | Finite/Infinite | Returns | Use Case |
@@ -248,6 +267,21 @@ Stream.iterate(new long[]{0, 1}, f -> new long[]{f[1], f[0] + f[1]})
 | `Files.lines(path)` | File | Finite | `Stream<String>` | File processing, log analysis |
 | `Stream.generate(supplier)` | Supplier function | Infinite | `Stream<T>` | Random data, test data generation |
 | `Stream.iterate(seed, fn)` | Seed + unary operator | Infinite | `Stream<T>` | Sequences, ranges, progressions |
+
+### Production Properties of Stream Sources
+
+| Source | Must close? | Splits well for parallel? | Production caveat |
+|---|---|---|---|
+| `ArrayList` / arrays / `List.of` | No | Yes (SIZED, SUBSIZED) | None. This is the best source |
+| `HashSet` / `HashMap` views | No | Reasonably | No encounter order: `findFirst`/`limit` are arbitrary |
+| `LinkedList`, `Iterator`-based | No | Poorly | Parallel gains are rare |
+| `Files.lines` / `list` / `walk` / `find` | **Yes** | `lines`: yes (JDK 9+, common charsets) | File-handle leaks; decoding errors surface mid-stream |
+| `BufferedReader.lines()` | Close the **reader** | Poorly | Closing the stream does not close the reader |
+| Spring Data `Stream<T>`, `JdbcTemplate.queryForStream` | **Yes** | No (keep sequential) | Needs an open transaction; holds a pooled connection |
+| `Stream.generate` / 2-arg `iterate` | No | Poorly | Infinite: bound it immediately |
+| `Pattern.splitAsStream`, `String.lines()` (11) | No | Moderately | Cheaper than `split` + `Arrays.stream` for big text |
+
+> **Architect's Note:** If you write a method that **returns** a stream backed by a resource, register the cleanup with `onClose(...)` and state in the Javadoc that callers must use try-with-resources. Otherwise prefer returning a materialized `List` (see Part 21.4).
 
 ---
 
@@ -316,6 +350,8 @@ List<String> upper = List.of("hello", "world").stream()
 
 > **Interview Question:** *What is the difference between `map()` and `flatMap()`?*
 > `map()` performs a one-to-one transformation (each element maps to exactly one result). `flatMap()` performs a one-to-many transformation and flattens the results (each element can map to zero or more results, and the resulting streams are merged into one).
+
+> **Architect's Note:** The entity-to-DTO example above calls `entity.getDepartment().getName()`. If `department` is a lazy JPA association, this runs **one SQL query per employee** (the N+1 problem) inside an innocent-looking `map`. It throws `LazyInitializationException` outside a transaction when `open-in-view` is disabled. Load what the mapping needs with a fetch join or `@EntityGraph`, or use a DTO projection query. Keep mapping functions **pure**: no repository calls, no HTTP calls, no lazy loading (see Part 21.3).
 
 ---
 
@@ -408,6 +444,8 @@ Example:
 > **Interview Question:** *Can you explain a scenario where using `map()` would be incorrect and you must use `flatMap()`?*
 > When each element maps to a collection. E.g., getting all line items from a list of orders. `map()` would give `Stream<List<LineItem>>`, but `flatMap()` gives `Stream<LineItem>`.
 
+> **Production Insight:** `flatMap` creates one `Stream` object per element. For a small fan-out (0-3 children) over millions of elements, Java 16's `mapMulti` avoids that allocation (Part 22.2). Two more facts: `flatMap` **closes each inner stream** after consuming it, which makes `flatMap(Files::lines)` safe for the inner files. And on **Java 8 only**, `flatMap` ignores short-circuiting: `flatMap(x -> hugeOrInfiniteStream).findFirst()` pushes the whole inner stream (fixed in JDK 10).
+
 ---
 
 ## 4.3 filter()
@@ -478,6 +516,19 @@ stream.filter(e -> e.getSalary() > 50000 && e.getAge() > 25 && "IT".equals(e.get
 > **Interview Question:** *Is it better to use multiple `filter()` calls or one combined `filter()`?*
 > Multiple filters are more readable and maintainable. A single filter avoids creating intermediate stream objects. For most cases, readability wins. The JVM's loop fusion optimization minimizes the performance difference.
 
+> **Architect's Note:** The filter performance problem that actually shows up in production is **accidental O(n x m)**, not the number of `filter` calls:
+>
+> ```java
+> // X List.contains inside filter: 100k orders x 50k blocked ids = 5 billion comparisons
+> orders.stream().filter(o -> blockedCustomerIds.contains(o.customerId()))...
+>
+> // [ok] Build a HashSet once: O(n + m)
+> Set<Long> blocked = new HashSet<>(blockedCustomerIds);
+> orders.stream().filter(o -> blocked.contains(o.customerId()))...
+> ```
+>
+> Also order filters by **cost and selectivity**: put the cheap, highly selective predicate first, and the expensive one (regex, crypto, remote lookup) last.
+
 ---
 
 ## 4.4 distinct()
@@ -525,6 +576,18 @@ List<String> departments = employees.stream()
 
 > **Interview Question:** *What happens if you call `distinct()` on objects that don't override `equals()` and `hashCode()`?*
 > It uses the default `Object.equals()` which compares references (memory addresses). Two different objects with the same field values will NOT be considered duplicates. Always override `equals()` and `hashCode()` for custom objects used with `distinct()`.
+
+> **Architect's Note:** `distinct()` keeps every element it has seen in an internal set: its memory is O(number of distinct elements). On an unbounded or very large stream this is a slow memory leak. To deduplicate **by key** (for example the latest event per order id), do not write a stateful `filter` with a shared `Set`, which breaks in parallel and goes stale if reused. Express the rule as a collector:
+>
+> ```java
+> Collection<Event> latestPerOrder = events.stream()
+>     .collect(Collectors.toMap(Event::orderId, Function.identity(),
+>              BinaryOperator.maxBy(Comparator.comparing(Event::occurredAt)),
+>              LinkedHashMap::new))
+>     .values();
+> ```
+>
+> For JPA entities, `equals`/`hashCode` based on a generated id behave badly before persist (the id is null). Deduplicate entities by business key, not with `distinct()`.
 
 ---
 
@@ -583,6 +646,16 @@ List<Employee> sorted = employees.stream()
 > **Interview Question:** *Can you sort a stream of custom objects without implementing Comparable?*
 > Yes, by passing a Comparator to `sorted()`. E.g., `stream.sorted(Comparator.comparing(Employee::getSalary))`. If you use `sorted()` without arguments on objects that don't implement Comparable, you'll get a `ClassCastException`.
 
+> **Architect's Note (watch the `reversed()` placement):** In the multi-field example above, `.thenComparing(Employee::getSalary).reversed()` reverses the **whole comparator built so far**, so departments also come out in descending order. That is rarely what was intended. Reverse only the key that should be descending:
+>
+> ```java
+> Comparator.comparing(Employee::getDepartment)
+>           .thenComparing(Employee::getSalary, Comparator.reverseOrder())   // only salary descending
+>           .thenComparing(Employee::getName);
+> ```
+>
+> Two more facts. `sorted()` is a **full barrier**: it buffers every element (O(n) memory) before emitting the first one, so `sorted().limit(10)` over a million rows sorts a million rows. Use a bounded-heap collector (Part 17.6) or `ORDER BY ... LIMIT` in SQL. And for ordered streams `sorted()` is **stable**: equal elements keep their encounter order, which allows multi-pass sorting.
+
 ---
 
 ## 4.6 peek()
@@ -628,6 +701,8 @@ List<String> result = List.of("one", "two", "three", "four").stream()
 
 > **Interview Question:** *Is `peek()` guaranteed to execute?*
 > No! Because streams are lazy, if the terminal operation doesn't consume all elements (e.g., `findFirst()`), `peek()` won't be called for unconsumed elements. Also, the JVM may optimize away `peek()` calls in some scenarios.
+
+> **Production Insight:** More precisely, it is the **stream library**, not the JIT, that skips `peek`. Since Java 9, `list.stream().peek(x -> counter.increment()).count()` never calls the `peek` action, because `count()` can use the known size. Teams that used `peek` to increment Micrometer counters or write audit records saw their metrics drop to zero after a JDK upgrade. `peek` is for debugging only. Do metrics and auditing explicitly.
 
 ---
 
@@ -716,6 +791,8 @@ try (Stream<String> lines = Files.lines(Paths.get("data.csv"))) {
 }
 ```
 
+> **Architect's Note:** `skip` + `limit` pagination is correct only for data that is **already in memory**. It is wrong for paging through a database: you load all N rows to show 10, and page 500 costs as much as loading the whole table. Page in the query instead: `Pageable` for small offsets, **keyset pagination** (`WHERE id > :lastId ORDER BY id LIMIT :n`) for deep paging and exports. In parallel streams, `skip` and `limit` on ordered sources are expensive because they must respect encounter order. Call `.unordered()` if any N elements will do.
+
 ### Intermediate Operations Summary Table
 
 | Operation | Purpose | Returns | Stateful? | Short-circuits? |
@@ -780,6 +857,31 @@ List.of(1, 2, 3, 4, 5).parallelStream()
 List.of(1, 2, 3, 4, 5).parallelStream()
     .forEachOrdered(System.out::print); // Output: 12345 (encounter order)
 ```
+
+> **Architect's Note:** `forEach` with I/O inside is where streams meet transactions and remote systems, and where most production surprises happen:
+>
+> ```java
+> // X One INSERT per element (no JDBC batching), plus one email per user INSIDE the transaction
+> @Transactional
+> public void onboard(List<NewUser> users) {
+>     users.stream().map(User::from).forEach(u -> {
+>         userRepository.save(u);
+>         emailService.sendWelcome(u);   // sent even if the transaction later rolls back
+>     });
+> }
+>
+> // [ok] Batch the writes, then publish an event that is delivered only after commit
+> @Transactional
+> public void onboard(List<NewUser> users) {
+>     List<User> saved = userRepository.saveAll(users.stream().map(User::from).toList());
+>     saved.forEach(u -> events.publishEvent(new UserRegistered(u.getId())));
+> }
+>
+> @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+> void sendWelcome(UserRegistered e) { emailService.sendWelcome(e.userId()); }
+> ```
+>
+> (`saveAll` only becomes real JDBC batching with `hibernate.jdbc.batch_size` set and a non-`IDENTITY` id generator.)
 
 ## 5.2 collect()
 
@@ -870,6 +972,8 @@ BigDecimal totalRevenue = orders.stream()
 > **Interview Question:** *Difference between `reduce()` and `collect()`?*
 > `reduce()` produces an **immutable** result by combining elements (good for sum, min, max, string concat). `collect()` produces a **mutable** result container (good for building collections, StringBuilder). Use `collect()` for mutable reductions (lists, maps) and `reduce()` for value computations.
 
+> **Architect's Note:** `reduce(identity, op)` has two contracts that sequential tests never check: the identity must be **neutral** (`identity op x == x`) and the operator must be **associative**. In a parallel stream the identity is applied once *per split*. `reduce(BigDecimal.TEN, BigDecimal::add)` adds 10 several times, depending on core count (Part 23.8). Also avoid `reduce("", String::concat)` on large inputs: it is O(n^2) because each step copies the string. Use `Collectors.joining()`. And never reduce money as `double`. Use `BigDecimal` with `BigDecimal.ZERO` as the identity, or `long` amounts in minor units (cents or paise).
+
 ## 5.4 count()
 
 ### Syntax & How It Works
@@ -958,6 +1062,8 @@ String name = employees.stream()
 > **Interview Question:** *When would you use `findAny()` over `findFirst()`?*
 > In parallel streams, `findFirst()` is constrained to return the first element in encounter order, which reduces parallelism. `findAny()` can return whichever element is found first by any thread, providing better parallel performance. In sequential streams, both behave identically.
 
+> **Production Insight:** "First" is only meaningful if the source has an encounter order. `hashSet.stream().filter(...).findFirst()` returns *some* element, and which one can change between JDK versions, when the set's capacity or insertion history differs, or even between JVM runs when the elements use identity-based `hashCode()` (enums, classes that do not override `hashCode`). If the business meaning is "the earliest" or "the highest priority", say so with `min(comparator)` / `max(comparator)` instead of relying on iteration order.
+
 ## 5.7 anyMatch(), allMatch(), noneMatch()
 
 ### Syntax & How It Works
@@ -994,6 +1100,19 @@ anyMatch: stops at FIRST true  -> [false, false, TRUE, ...] -> stops at 3rd elem
 allMatch: stops at FIRST false -> [true, true, FALSE, ...] -> stops at 3rd element  
 noneMatch: stops at FIRST true -> [false, false, TRUE, ...] -> stops at 3rd element
 ```
+
+> **Architect's Note (vacuous truth):** On an **empty** stream, `allMatch` returns `true` and `noneMatch` returns `true`. Security and validation code gets this wrong in production:
+>
+> ```java
+> // X If the endpoint's required-permission config is missing (empty set), this returns TRUE -> access granted
+> boolean allowed = requiredPermissions.stream().allMatch(user.permissions()::contains);
+> boolean allApproved = approvals.stream().allMatch(Approval::isApproved);                // no approvals yet -> true
+>
+> // [ok] Make the empty case explicit
+> boolean allApproved = !approvals.isEmpty() && approvals.stream().allMatch(Approval::isApproved);
+> ```
+>
+> For each `allMatch` in a security, approval or validation path, ask in code review: *"what should an empty input mean here?"*
 
 ## 5.8 toArray()
 

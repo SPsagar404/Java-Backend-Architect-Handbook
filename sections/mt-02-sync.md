@@ -29,6 +29,8 @@ A race condition requires ALL three of these conditions simultaneously:
 | Two services claim the same resource | Double-booking, duplicate processing |
 | Counter incremented by multiple threads | Final count is less than expected |
 
+> **Architect's Note:** In a horizontally scaled service, the first three rows are almost never *in-memory* races - they are races between **replicas** on shared data in the database or cache. A perfectly synchronized Java method does nothing when pod A and pod B run the same check-then-act against the same row. Fix those at the data layer: a conditional update (`UPDATE stock SET qty = qty - 1 WHERE sku = ? AND qty > 0` and check the affected-row count), optimistic `@Version`, `SELECT ... FOR UPDATE`, or a unique constraint (Chapter 25). Use Java-level synchronization only for state that genuinely lives inside one JVM.
+
 ### Step-by-Step: How a Race Condition Happens
 ```
 Thread A                           Thread B
@@ -249,6 +251,11 @@ public class OrderProcessingService {
 }
 ```
 
+> **Architect's Note:** This example is a useful illustration of lock granularity, but review it critically before copying it:
+> - **IO inside the lock.** `orderRepository.save(...)` and `eventPublisher.publish(...)` run while the monitor is held. If the DB or broker slows down, every thread touching that order blocks - and on JDK 21-23 a virtual thread blocked inside `synchronized` also pins its carrier. Do the state transition under the lock; do IO outside it.
+> - **Locking on a mutable domain object.** Any other code that synchronizes on the same `Order` instance (including libraries) joins your locking protocol unknowingly. Prefer a private lock object, or striped locks keyed by `orderId`.
+> - **Single-JVM guarantee only.** With multiple replicas each has its own cache and its own lock; two pods can still apply conflicting transitions. The authoritative guard belongs in the database (`@Version` or `UPDATE ... WHERE status = :expected`).
+
 ## 5.4 Volatile Keyword
 
 ### What is volatile?
@@ -312,6 +319,8 @@ public class GracefulShutdown {
 | Mutual exclusion | No | Yes |
 | Performance | Faster (no locking) | Slower (lock acquisition) |
 | Use case | Simple flags, single writes | Compound operations |
+
+> **Production Insight:** The most valuable production use of `volatile` is **safe publication of immutable snapshots**: build a new immutable object (config, routing table, feature flags) off to the side, then assign it to a `volatile` field (or `AtomicReference`). Readers get a consistent snapshot with a single volatile read and no locking. The failure mode is publishing a *mutable* object and continuing to mutate it after publication - readers then see partially updated state, because `volatile` covers the reference, not the fields behind it.
 
 ## 5.5 Java Memory Model (JMM) — Deep Dive
 
@@ -409,6 +418,8 @@ synchronized EXIT:
   [StoreStore + LoadStore barrier]  ← flush all writes
   release monitor lock
 ```
+
+> **Architect's Note:** x86-64 has a relatively strong hardware memory model (TSO), so many data races that are *legal* under the JMM never show up on Intel/AMD servers. ARM64 (AWS Graviton, Ampere, Apple Silicon) has a weaker memory model and can expose reorderings that were latent for years. Moving a fleet to ARM for cost savings is therefore a correctness event, not just a performance one: code that "always worked" with a plain `boolean` stop flag or an unsafely published object may start failing. Reason with *happens-before*, never with "what the CPU does", and use jcstress (Chapter 26) to verify hand-rolled concurrent code on both architectures.
 
 ### The Double-Checked Locking Pattern Explained
 
@@ -510,6 +521,8 @@ class Counters {
 
 > **Production Insight:** False sharing is why `LongAdder` is faster than `AtomicLong` under high contention. `LongAdder` spreads updates across multiple cache-line-padded cells, so different threads don't invalidate each other's cache lines.
 
+> **Architect's Note (version-specific):** `sun.misc.Contended` exists only in **Java 8**. From Java 9 onward the annotation is `jdk.internal.vm.annotation.Contended`, which application code can use only with `--add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED` at compile and run time, plus `-XX:-RestrictContended` - an operational burden most teams should not take on. Manual padding is fragile too: the JVM is free to reorder fields, so padding fields may not end up where you expect (libraries such as JCTools and Agrona pad via class-hierarchy tricks for this reason). In practice, application code rarely needs either: use `LongAdder`, `ConcurrentHashMap`, or per-thread accumulation and merge. Reach for padding only after a profiler (e.g., `perf c2c` on Linux) shows cache-line contention on a hot path.
+
 ## 5.7 Atomic Classes — Lock-Free Thread Safety
 
 ### The CAS (Compare-And-Swap) Hardware Instruction
@@ -602,6 +615,8 @@ When to use which:
 | Multiple fields must be consistent | `synchronized` / `ReentrantLock` | Only way to group operations |
 | High-contention counter | `LongAdder` | Distributes contention across cells |
 
+> **Architect's Note:** `LongAdder.sum()` is not an atomic snapshot - it adds cells while other threads may still be updating them. That is perfect for metrics and statistics, and wrong for anything that drives a decision requiring an exact value (quotas, "issue exactly N coupons", sequence numbers). For those, use `AtomicLong` with CAS, or move the authority to the database. Also remember that `updateAndGet`/`accumulateAndGet` may invoke your function **several times** under contention (CAS retry), so the function must be side-effect free - no logging, no remote calls, no ID generation inside it.
+
 ---
 
 # Chapter 6: Inter-Thread Communication
@@ -635,6 +650,8 @@ while (!dataAvailable) {
 | `CountDownLatch` | One thread waits for N threads to finish |
 
 > **Best Practice:** In production code, prefer `BlockingQueue` or `CompletableFuture` over raw wait/notify. They handle synchronization internally and are less error-prone.
+
+> **Architect's Note:** Two further reasons to keep `wait/notify` out of new code. First, on **JDK 21-23** a virtual thread calling `Object.wait()` pins its carrier for the whole wait (the JDK temporarily adds a carrier to compensate, up to a limit); JDK 24 removed this restriction. Second, `notify()` wakes an arbitrary waiter, which is only correct when all waiters wait for the *same* condition - mixing "not full" and "not empty" waiters on one monitor is a classic lost-wakeup bug. `ReentrantLock` with separate `Condition` objects (or simply a `BlockingQueue`) makes each condition explicit.
 
 ### How wait/notify Works Internally
 
@@ -903,6 +920,8 @@ ReentrantLock fairLock = new ReentrantLock(true);     // fair — FIFO ordering
 // Unfair is usually preferred for better throughput
 ```
 
+> **Production Insight:** Fair locks can cut throughput by an order of magnitude under contention because every hand-off requires waking a parked thread (a context switch) instead of letting an already-running thread barge in. Reach for fairness only when you have *measured* starvation, and fix the root cause first - usually the lock is held too long. Two subtle points: the untimed `tryLock()` **ignores fairness** and barges even on a fair lock (use `tryLock(0, TimeUnit.SECONDS)` to respect it), and fairness does not apply to the OS scheduler, so "fair" never means "predictable latency".
+
 ### Condition Variables (Advanced wait/notify)
 ```java
 public class BoundedBuffer<T> {
@@ -1030,6 +1049,8 @@ public class ConfigurationCache {
 }
 ```
 
+> **Architect's Note:** `ReentrantReadWriteLock` is frequently *slower* than a plain lock. Every read acquisition still performs a CAS on shared state, which bounces the cache line between cores - so for short read sections the read lock itself becomes the contention point. It pays off only when read sections are long relative to the locking cost and writes are rare. Before reaching for it, consider the alternatives that make reads completely lock-free: an immutable snapshot behind a `volatile`/`AtomicReference` (copy-on-write for rarely changing data), `ConcurrentHashMap`, or a cache library such as Caffeine. Also note that a thread holding the read lock **cannot upgrade** to the write lock - attempting it deadlocks that thread.
+
 ---
 
 ## 7.3 StampedLock (Java 8+)
@@ -1095,6 +1116,8 @@ public class Point {
 | Optimistic read | No | No | No | **Yes** |
 | Performance | Good | Good | Better (reads) | **Best** (reads) |
 | Complexity | Low | Medium | Medium | High |
+
+> **Architect's Note:** `StampedLock` is a specialist tool. It is **not reentrant** (re-acquiring from the same thread deadlocks), has no `Condition` support, and optimistic reads require discipline: read fields into locals, then `validate(stamp)`, and never act on the values (or follow references into other objects) before validation succeeds. It shines in small, hot, read-mostly value holders (coordinates, counters with snapshots, in-memory price points). For general service code, the maintenance risk usually outweighs the gain - prefer immutable snapshots or `ReentrantLock`.
 
 ## 7.4 AbstractQueuedSynchronizer (AQS) — The Backbone
 
@@ -1185,6 +1208,8 @@ Key properties:
   • Multiple threads can await() on the same latch
   • countDown() can be called by different threads
 ```
+
+> **Production Insight:** Never call the untimed `latch.await()` in service code. If one worker dies with an exception before reaching `countDown()`, the awaiting thread hangs forever. Always `countDown()` in a `finally` block, and use `await(timeout, unit)` and check its boolean result. The same rule applies to `CyclicBarrier.await()` and `Phaser.awaitAdvance` - every wait in production needs an upper bound and a defined behaviour when it expires.
 
 ### CyclicBarrier — Synchronize N Threads at a Barrier Point
 
@@ -1284,6 +1309,8 @@ Binary Semaphore (permits=1) vs ReentrantLock:
   • Use Semaphore for "resource pool" semantics, ReentrantLock for "mutual exclusion"
 ```
 
+> **Architect's Note:** Because a `Semaphore` has no owner, a `release()` without a matching successful `acquire()` silently *increases* the number of permits - the limit drifts upward and nothing errors. The classic bug is `tryAcquire()` returning `false` followed by a `finally { release(); }`. Only release what you acquired (track a boolean or structure the code so the `try` starts after a successful acquire). Semaphores become a primary architectural tool with virtual threads: where platform-thread pools used to cap concurrency implicitly, a `Semaphore` per downstream now caps it explicitly (Chapter 22.2).
+
 ### Phaser — Dynamic Multi-Phase Synchronization
 
 **Use case:** When the number of participating threads may change dynamically, or when processing has multiple phases.
@@ -1368,6 +1395,48 @@ Split one lock into N locks, each protecting 1/N of the data:
   Before: ONE lock for entire HashMap → all threads contend
   After:  16 locks, each for a range of buckets → 16x less contention
   This is exactly what ConcurrentHashMap does internally.
+```
+
+> **Architect's Note (terminology and versions):** *Lock elision* (removing locks on objects that escape analysis proves are thread-confined) and *biased locking* are two different optimizations. Biased locking let a lock "remember" its first owning thread so re-acquisition by that thread was nearly free; it was disabled by default and deprecated in **JDK 15** (JEP 374) and later removed entirely, because modern code uses `java.util.concurrent` far more than legacy synchronized collections and the revocation pauses hurt latency. If you are upgrading from Java 8/11 and relied (knowingly or not) on biased locking for heavy `Vector`/`Hashtable`/`StringBuffer` use, benchmark after the upgrade. And since JIT optimizations are not guaranteed, never design correctness or performance around "the JIT will remove this lock" - measure with JMH.
+
+### Lock Striping in Practice
+
+When one hot lock protects many independent keys, stripe it. Guava offers `Striped<Lock>`; a minimal JDK-only version:
+
+```java
+public final class StripedLocks {
+    private final ReentrantLock[] locks;
+
+    public StripedLocks(int stripes) {               // use a power of two
+        locks = new ReentrantLock[stripes];
+        for (int i = 0; i < stripes; i++) locks[i] = new ReentrantLock();
+    }
+
+    public ReentrantLock forKey(Object key) {
+        int h = key.hashCode();
+        h ^= (h >>> 16);                             // spread high bits
+        return locks[h & (locks.length - 1)];
+    }
+}
+
+// Usage: per-account critical section without one global lock
+ReentrantLock lock = stripedLocks.forKey(accountId);
+lock.lock();
+try {
+    applyLedgerEntry(accountId, entry);              // in-memory only, no IO here
+} finally {
+    lock.unlock();
+}
+```
+
+```
+Trade-offs:
+  - Two different keys may share a stripe (false contention) -> choose stripes
+    >= expected concurrent writers (e.g. 64-1024).
+  - Operations touching TWO keys must lock both stripes in a fixed order
+    (e.g. by stripe index) to avoid deadlock -- and the same stripe twice only once.
+  - Memory is bounded (fixed array), unlike a ConcurrentHashMap<Key, Lock>
+    which grows forever unless you evict entries.
 ```
 
 ---
@@ -1474,6 +1543,10 @@ long total = metrics.reduceValues(/* parallelismThreshold */ 4,
     LongAdder::sum, Long::sum);
 ```
 
+> **Architect's Note:** Two production traps with `ConcurrentHashMap` as a cache:
+> - **Unbounded growth.** A `ConcurrentHashMap` keyed by user ID, tenant, URL or request parameter has no eviction. It is the single most common "slow memory leak" in long-running services. If the key space is not small and fixed, use a bounded cache (Caffeine with `maximumSize` / `expireAfterWrite`).
+> - **Slow or recursive mapping functions.** `computeIfAbsent` holds a lock on the bin while the function runs. A slow loader (DB/HTTP call) blocks every other writer hashing to that bin, and a mapping function that modifies the same map can throw `IllegalStateException: Recursive update` or livelock. Keep mapping functions fast and pure; for expensive loads, use Caffeine's `LoadingCache`/`AsyncLoadingCache`, which also coalesce concurrent loads of the same key.
+
 ---
 
 ## 8.2 CopyOnWriteArrayList
@@ -1531,6 +1604,8 @@ public class WebhookRegistry {
     }
 }
 ```
+
+> **Production Insight:** Notice that the webhook loop above calls endpoints *sequentially on the caller's thread* - one slow endpoint delays all the others and the caller. In production, dispatch each webhook to a bounded executor with per-call timeouts, and persist failed deliveries for retry. Also keep `CopyOnWriteArrayList` strictly for small, rarely modified lists: each write copies the entire array, so a list of 10,000 entries modified a few hundred times per second generates gigabytes of garbage per minute.
 
 ---
 
@@ -1606,6 +1681,10 @@ public class OrderProcessingQueue {
     }
 }
 ```
+
+> **Architect's Note:** An in-memory `BlockingQueue` is a *volatile buffer*: everything in it is lost on crash, deploy or scale-in, and the producers have usually already returned success to their callers. That is acceptable for derived, re-computable work (cache warm-ups, metrics, best-effort notifications). For business events (orders, payments), the queue must be durable - Kafka, SQS/RabbitMQ, or a database table with `SKIP LOCKED` workers (Chapter 25.3). A useful review question: "If the pod is killed right now, what in this queue is lost, and who notices?"
+>
+> Sizing and implementation choice also matter: `ArrayBlockingQueue` preallocates its array and uses a single lock (predictable memory, slightly lower throughput); `LinkedBlockingQueue` uses separate put/take locks (higher throughput) but allocates a node per element, adding GC pressure at high rates. Both must be bounded - the capacity should come from the latency budget (`throughput x max acceptable wait`), not from a round number.
 
 ---
 

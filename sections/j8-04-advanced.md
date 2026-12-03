@@ -38,6 +38,19 @@ List<Employee> sorted = employees.stream()
 Collections.sort(employees);  // Also uses compareTo
 ```
 
+> **Architect's Note:** Two `compareTo` bugs regularly reach production:
+>
+> ```java
+> // X Subtraction overflows: compare(Integer.MIN_VALUE, 1) is positive -> corrupt order, and TimSort may throw
+> //   "IllegalArgumentException: Comparison method violates its general contract!"
+> return this.balance - other.balance;
+>
+> // [ok] Use the overflow-safe helpers
+> return Integer.compare(this.balance, other.balance);   // or Long.compare / Comparator.comparingInt
+> ```
+>
+> **Consistency with `equals`:** `TreeSet`/`TreeMap` use `compareTo` (not `equals`) to detect duplicates. `BigDecimal` is the classic trap: `new BigDecimal("2.0").equals(new BigDecimal("2.00"))` is `false`, but `compareTo` returns `0`. A `HashSet<BigDecimal>` keeps both values and a `TreeSet<BigDecimal>` keeps one. Likewise, ordering employees "by salary" in a `TreeSet` **silently drops** colleagues who earn the same. Use a natural ordering only if it is consistent with `equals`, or add a unique tie-breaker such as the id.
+
 ## 9.2 Comparator Interface
 
 ### Definition
@@ -139,6 +152,8 @@ employees.stream()
     .collect(Collectors.toList());
 ```
 
+> **Production Insight:** `nullsFirst`/`nullsLast` above protect against a null **key** (`getName()` returning null). If the **element itself** can be null, wrap the whole comparator: `Comparator.nullsLast(Comparator.comparing(Employee::getName))`. Two related points: sorting user-visible text with `String`'s natural order sorts by UTF-16 code unit, so `"Zebra"` comes before `"apple"` and accented names land at the end. For UI or report sorting, use `Collator.getInstance(locale)` or `String.CASE_INSENSITIVE_ORDER`. And if the API is paginated, sort in the **database** with the same collation, otherwise page 2 in Java does not continue page 1 from SQL.
+
 ### Real-World Example: Complex Employee Sorting
 
 ```java
@@ -158,6 +173,8 @@ List<Employee> result = employees.stream()
     .sorted(complexSort)
     .collect(Collectors.toList());
 ```
+
+> **Architect's Note:** Always end a business sort with a **unique tie-breaker** (`.thenComparing(Employee::getId)`). Without one, equal elements keep whatever order the source had. That order differs between a DB query plan and a cache, so paginated screens show the same row on two pages, and snapshot tests become flaky. Define reusable comparators as `static final` constants (`Employee.BY_SENIORITY`): they are stateless and thread-safe, and naming them documents the business ordering.
 
 ---
 
@@ -250,6 +267,21 @@ try {
 }
 ```
 
+> **Architect's Note:** The "submit a parallel stream to a custom `ForkJoinPool`" trick works because fork/join tasks run in the pool of the thread that forks them. That is an **implementation behaviour, not a documented API contract**. Treat it as a tactical fix. If you use it: (1) create the pool **once** as a managed bean, because creating and shutting down a pool per call costs thread start-up on every request; (2) bound the parallelism; (3) `get()` should have a timeout. For I/O-bound fan-out, the right tool is a bounded executor with `CompletableFuture`, or virtual threads with a `Semaphore` on Java 21. A parallel stream is not the right tool there.
+
+### Production Guidelines for Parallel Streams
+
+| Question | If "no", stay sequential |
+|---|---|
+| Is the work CPU-bound (no DB, HTTP, file or lock waits)? | I/O blocks the shared common pool |
+| Is N x Q (elements x cost per element) above ~10,000? | Fork/join overhead dominates |
+| Does the source split well (array, `ArrayList`, range)? | `LinkedList` and iterator sources serialize the splitting |
+| Are all lambdas stateless and side-effect free? | Races, lost updates, non-deterministic results |
+| Is the code running in a batch/worker context, not a request thread? | Request threads compete for the same common pool |
+| Did a benchmark on production-like data show a gain? | Assumed speed-ups are often slow-downs |
+
+> **Production Insight:** Parallel streams make **latency less predictable** even when average throughput improves, because the common pool is shared with every other parallel stream and default-executor `CompletableFuture` in the JVM. In request-serving services, a common team rule is "no `parallelStream()` outside batch packages", enforced with ArchUnit. Part 23.1 walks through the incident that usually motivates it.
+
 ## 10.2 Primitive Streams: IntStream, LongStream, DoubleStream
 
 ### Why Primitive Streams Exist
@@ -326,6 +358,8 @@ DoubleSummaryStatistics stats = employees.stream()
 | Average | Manual calculation needed | `average()` -- built-in |
 | Performance | Slower (boxing/unboxing + GC) | Faster (no overhead) |
 
+> **Architect's Note:** The "~16 bytes per element" figure understates the real cost of `List<Integer>`. Each element is a 4-8 byte reference in the list's array **plus** a 16-byte `Integer` object somewhere else on the heap, so iterating means pointer chasing and cache misses. Values from -128 to 127 come from the `Integer` cache. Larger values usually allocate, unless the JIT's escape analysis removes the box. In indicative JMH runs (Part 18), a boxed `Stream<Integer>` sum is about **10x slower** than `IntStream`. Two more traps: `IntStream.sum()` silently **overflows** int (use `asLongStream().sum()` or `mapToLong` for totals), and `average()` returns an `OptionalDouble`, so decide explicitly what the average of nothing is.
+
 ## 10.3 Performance Considerations
 
 ### Stream Performance Guidelines
@@ -352,6 +386,8 @@ DoubleSummaryStatistics stats = employees.stream()
    GOOD: list = stream.collect(Collectors.toList())
 ```
 
+> **Architect's Note:** These guidelines are directionally right, but in real services most "stream performance" incidents come from a short list: **loading too much data** (`findAll()` then filter), **N+1 calls hidden in `map()`**, **`List.contains` inside `filter`** (O(n x m)), **boxing in numeric hot paths**, and **parallel streams doing I/O**. The cost of a lambda or of pipeline objects is rarely the problem. Part 18 has a JMH harness and indicative numbers. Ask for a benchmark or a profile (JFR, async-profiler) before accepting a "for performance" rewrite in code review.
+
 ---
 
 # Part 11: Real-World Use Cases
@@ -377,7 +413,21 @@ public List<ProductDTO> searchProducts(SearchCriteria criteria) {
 }
 ```
 
-## 11.2 Transforming API Responses
+> **Architect's Note (what this looks like at scale):** The example teaches the stream operators well, but as a production search endpoint it is an anti-pattern. `findAll()` loads the **entire product table** on every request. The filtering, sorting and paging then run in Java, and memory and latency grow with the catalogue, not with the page size. The production version pushes the criteria into the query and keeps streams only for DTO mapping:
+>
+> ```java
+> public Page<ProductDTO> searchProducts(SearchCriteria c, Pageable pageable) {
+>     Specification<Product> spec = Specification.allOf(
+>         ProductSpecs.categoryIs(c.getCategory()),      // each returns null (= no restriction) when the criterion is absent
+>         ProductSpecs.priceAtLeast(c.getMinPrice()),
+>         ProductSpecs.priceAtMost(c.getMaxPrice()),
+>         ProductSpecs.inStockIf(c.isInStock()));
+>     return productRepository.findAll(spec, pageable)   // WHERE + ORDER BY + LIMIT/OFFSET in SQL
+>         .map(this::toDTO);                              // stream-style mapping on the page only
+> }
+> ```
+>
+> (`Specification.allOf` is available from Spring Data JPA 3.0; on older versions chain `Specification.where(a).and(b)`.) Use in-memory stream filtering only when the data set is small and bounded, for example a cached list of 200 reference items.
 
 ```java
 // Microservice: Transform external API response to internal model
@@ -400,6 +450,12 @@ public List<InternalOrder> fetchAndTransformOrders(String customerId) {
         .collect(Collectors.toList());
 }
 ```
+
+> **Production Insight:** Integration mappers like this one fail on **partner data**, not on your test fixtures. Review it with these questions:
+> - **One bad record fails the whole response.** If `Instant.parse` throws `DateTimeParseException`, or `getCustomer()` is null, all orders are lost. Decide between fail-fast and skip-and-report (Part 19), and count skipped records in a metric.
+> - **`double` for money.** `mapToDouble(price * quantity)` accumulates binary rounding errors. Use `BigDecimal` (`price.multiply(BigDecimal.valueOf(qty))` reduced with `BigDecimal::add`).
+> - **Timestamps.** Partners often send local times without an offset. `Instant.parse` requires a `Z` or offset (Java 8 accepts only `Z`; offsets are accepted since JDK 12). Parse with `OffsetDateTime.parse` or an explicit formatter plus the partner's agreed `ZoneId` (Part 15).
+> - **Anti-corruption layer.** Map external enums with an explicit `switch` that has a default branch for unknown values (`UNKNOWN`), so that a new partner status does not crash your service.
 
 ## 11.3 Grouping Database Results
 
@@ -424,6 +480,18 @@ public Map<String, DepartmentStats> getDepartmentAnalytics() {
         ));
 }
 ```
+
+> **Architect's Note:** This version buffers every employee into per-department lists and then streams each list **four more times**. A single-pass collector gives the same numbers with O(departments) memory:
+>
+> ```java
+> Map<String, DepartmentStats> stats = employees.stream()
+>     .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+>              Collectors.collectingAndThen(
+>                  Collectors.summarizingDouble(Employee::getSalary),
+>                  s -> new DepartmentStats((int) s.getCount(), s.getAverage(), s.getMax(), s.getMin(), s.getSum()))));
+> ```
+>
+> At scale, the best version is a single SQL query (`SELECT department, COUNT(*), AVG(salary), MAX(salary), MIN(salary), SUM(salary) ... GROUP BY department`) mapped to a DTO projection: the database returns one row per department instead of one per employee.
 
 ## 11.4 Analytics Calculations
 
@@ -458,6 +526,8 @@ public List<ProductSalesDTO> getTopSellingProducts(int topN) {
 }
 ```
 
+> **Production Insight:** `YearMonth.from(o.getCompletedDate())` silently decides **which time zone defines a month**. If `completedDate` is an `Instant` (it should be), you must choose a zone: `YearMonth.from(o.getCompletedAt().atZone(reportingZone))`. An order completed at 23:30 on 31 March in New York is an *April* order in UTC. Finance teams notice this at quarter-end reconciliation. Make the reporting zone an explicit, configured business parameter. The top-sellers query loads **every order line ever written** (`findAll()`): replace it with `SELECT product_id, SUM(quantity) ... GROUP BY product_id ORDER BY 2 DESC LIMIT :n`.
+
 ## 11.5 Log Processing
 
 ```java
@@ -490,5 +560,7 @@ public Map<String, Long> analyzeErrors(String logFilePath) throws IOException {
     }
 }
 ```
+
+> **Architect's Note:** This is a good example of a pipeline with **bounded memory**: `Files.lines` streams the file lazily, and `groupingBy(..., counting())` keeps one counter per distinct exception type, not one entry per line. Points to harden before running it on multi-GB production logs: (1) precompile any regex as a `static final Pattern`, because `String.split`/`matches` with a regex compile the pattern on each call (except for some single-character patterns); (2) give `Files.lines` an explicit charset and handle `UncheckedIOException` for malformed bytes; (3) for gzip-rotated logs, wrap with `new BufferedReader(new InputStreamReader(new GZIPInputStream(...)))` and stream `reader.lines()` inside try-with-resources on the **reader**. For fleet-wide analysis, this logic belongs in the log platform (ELK, Loki, CloudWatch Insights). Do not ship log files to an application service to analyze them there.
 
 ---

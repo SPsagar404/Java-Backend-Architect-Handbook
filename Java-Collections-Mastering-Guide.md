@@ -2,26 +2,36 @@
 pdf_options:
   format: A4
   margin:
-    top: 20mm
-    bottom: 20mm
-    left: 15mm
-    right: 15mm
+    top: 12mm
+    bottom: 12mm
+    left: 11mm
+    right: 11mm
+  printBackground: true
 ---
 
 <style>
-body { font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 11pt; line-height: 1.6; }
-h1 { page-break-before: always; color: #1a237e; border-bottom: 2px solid #1a237e; padding-bottom: 8px; }
-h1:first-of-type { page-break-before: avoid; }
-h2 { color: #283593; margin-top: 20px; }
-h3 { color: #3949ab; }
-code { font-family: 'Consolas', 'Courier New', monospace; font-size: 9pt; }
-pre { background: #f5f5f5; border: 1px solid #e0e0e0; border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 9pt; line-height: 1.4; }
+body { font-family: 'Segoe UI', Tahoma, sans-serif; font-size: 9.5pt; line-height: 1.42; color: #1f2328; }
+p, ul, ol { margin: 4px 0 6px; }
+li { margin: 1px 0; }
+h1 { color: #1a237e; border-bottom: 2px solid #1a237e; padding-bottom: 4px; margin: 18px 0 8px; font-size: 17pt; break-after: avoid; }
+h2 { color: #283593; margin: 14px 0 6px; font-size: 13pt; break-after: avoid; }
+h3 { color: #3949ab; margin: 10px 0 4px; font-size: 11pt; break-after: avoid; }
+h4 { color: #5c6bc0; margin: 8px 0 3px; font-size: 10pt; break-after: avoid; }
+code { font-family: 'Consolas', 'Courier New', monospace; font-size: 8.2pt; }
+pre { background: #f6f8fa; border: 1px solid #e0e0e0; border-radius: 4px; padding: 6px 9px; margin: 6px 0; overflow-x: auto; font-size: 8pt; line-height: 1.3; white-space: pre-wrap; }
 pre code { font-family: 'Consolas', 'Courier New', monospace; }
-table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 10pt; }
-th { background: #1a237e; color: white; padding: 8px 12px; text-align: left; }
-td { border: 1px solid #e0e0e0; padding: 6px 12px; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0; font-size: 8.6pt; }
+th { background: #1a237e; color: white; padding: 4px 7px; text-align: left; }
+td { border: 1px solid #e0e0e0; padding: 3px 7px; vertical-align: top; }
+tr { break-inside: avoid; }
 tr:nth-child(even) { background: #f5f5f5; }
-blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 8px 16px; }
+blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 4px 12px; margin: 6px 0; }
+hr { border: 0; border-top: 1px solid #ddd; margin: 8px 0; }
+pre, .markdown-body pre { padding: 6px 9px !important; margin: 6px 0 !important; border-radius: 4px !important; }
+pre code, pre code.hljs, .hljs { padding: 0 !important; background: transparent !important; font-size: 8pt !important; }
+:not(pre) > code { padding: 0 3px !important; font-size: 8.2pt !important; }
+table th, table td { padding: 3px 7px !important; }
+.markdown-body, body { max-width: none !important; }
 </style>
 
 # Mastering Java Collections Framework - Internals, Architecture, and Enterprise Usage Guide
@@ -49,8 +59,20 @@ blockquote { border-left: 4px solid #ff9800; background: #fff3e0; padding: 8px 1
 11. [Common Pitfalls and Best Practices](#chapter-11-common-pitfalls-and-best-practices)
 12. [Collections and Java 8 Integration](#chapter-12-collections-and-java-8-integration)
 13. [Design Patterns in the Collections Framework](#chapter-13-design-patterns-in-the-collections-framework)
-14. [Interview Preparation - 150+ Questions with Answers](#chapter-14-interview-preparation--150-questions-with-answers)
-15. [Coding Exercises and Problems](#chapter-15-coding-exercises-and-problems)
+14. [Build It Yourself -- Product Inventory Manager](#chapter-14-build-it-yourself--product-inventory-manager)
+15. [Memory Footprint and Object Layout of Collections](#chapter-15-memory-footprint-and-object-layout-of-collections)
+16. [Collections, Garbage Collection, and CPU Caches](#chapter-16-collections-garbage-collection-and-cpu-caches)
+17. [Hashing in Production and Hash Flooding Defense](#chapter-17-hashing-in-production-and-hash-flooding-defense)
+18. [Immutability, Defensive Copying, and Sequenced Collections](#chapter-18-immutability-defensive-copying-and-sequenced-collections)
+19. [Collections Across Architecture Layers (JPA, JSON, Pagination)](#chapter-19-collections-across-architecture-layers-jpa-json-pagination)
+20. [Caching Design with Collections](#chapter-20-caching-design-with-collections)
+21. [Concurrency-Aware Collection Choices](#chapter-21-concurrency-aware-collection-choices)
+22. [High-Performance Collection Libraries and When to Justify Them](#chapter-22-high-performance-collection-libraries-and-when-to-justify-them)
+23. [Benchmarking Collections with JMH](#chapter-23-benchmarking-collections-with-jmh)
+24. [Production Incident Case Studies](#chapter-24-production-incident-case-studies)
+25. [Architect Decision Matrix and Review Checklist](#chapter-25-architect-decision-matrix-and-review-checklist)
+26. [Interview Preparation - 150+ Questions with Answers](#chapter-26-interview-preparation--150-questions-with-answers)
+27. [Coding Exercises and Problems](#chapter-27-coding-exercises-and-problems)
 
 ---
 
@@ -564,6 +586,8 @@ Java 8 added `spliterator()` to enable parallel streams. A Spliterator can split
 
 **Production Tip:** `ArrayList.spliterator()` supports efficient splitting (divides array in half). `LinkedList.spliterator()` splits poorly (must traverse to find midpoint). This is why parallel streams on `ArrayList` are 2-5x faster than on `LinkedList`.
 
+> **Architect's Note:** In a server, `parallelStream()` runs on the JVM-wide `ForkJoinPool.commonPool()`, which by default has (available processors - 1) threads and is shared by every request, every library and every `CompletableFuture.supplyAsync` without an explicit executor. One request doing blocking I/O inside a parallel stream can starve all the others. In containers, "available processors" is derived from the CPU limit, so a pod limited to 2 CPUs gets a common pool of 1 thread. Use parallel streams only for CPU-bound work on large, well-splitting sources (arrays, `ArrayList`, `HashMap` key sets), never for I/O, and measure the gain (Chapter 23).
+
 ---
 
 ## 2.2 Collection\<E\> Interface
@@ -622,6 +646,8 @@ public class NotificationService {
 }
 ```
 
+> **Production Insight:** A method that accepts `Collection<User>` and calls `removeIf()` silently mutates the caller's data. If the caller passed `List.of(...)` or `Stream.toList()` it fails at runtime with `UnsupportedOperationException`; if the caller passed a Hibernate-managed collection (`PersistentBag`, `PersistentSet`) it can schedule orphan deletes at flush time. Treat incoming collections as read-only and return a new collection instead of mutating parameters.
+
 ### Deep Theory: The UnsupportedOperationException Contract
 
 The Collection interface includes methods like `add()`, `remove()`, `clear()`, but NOT all implementations support them. Immutable collections throw `UnsupportedOperationException`:
@@ -636,6 +662,19 @@ immutable.add("D"); // UnsupportedOperationException!
 ```
 
 **Why this design?** To avoid an explosion of sub-interfaces (ReadableCollection, WritableCollection, etc.). This is a trade-off: compile-time type safety is sacrificed for interface simplicity.
+
+> **Production Insight:** Because mutability is not visible in the type, it becomes a hidden part of every API contract. A classic outage: a shared library changes a method from returning `new ArrayList<>(...)` to `List.of(...)`; every caller that did `result.add(...)` now throws `UnsupportedOperationException` -- at runtime, in production, with no compile error. Two rules prevent this: (1) document in Javadoc whether a returned collection is modifiable, and (2) if you need to mutate something you did not create, copy it first: `List<Item> mine = new ArrayList<>(received);`. See Chapter 18 for the full unmodifiable spectrum.
+
+> **Production Insight:** The "optional operation" contract is where refactors break. Replacing `.collect(Collectors.toList())` with Java 16's `.toList()` looks harmless, but the result becomes unmodifiable and any downstream `add()`/`sort()` now fails at runtime, not compile time. The immutable factories also reject nulls aggressively: `List.of("a").contains(null)` throws `NullPointerException`.
+
+| Factory / wrapper | Mutable? | Nulls allowed? | Copy or view? |
+|---|---|---|---|
+| `new ArrayList<>(src)` | Yes | Yes | Copy |
+| `Collectors.toList()` | Yes (unspecified, ArrayList today) | Yes | Copy |
+| `Stream.toList()` (16+) | No | Yes | Copy |
+| `List.of()` / `List.copyOf()` | No | No (NPE on create and on `contains(null)`) | Copy |
+| `Collections.unmodifiableList()` | No | Yes | View (sees source changes) |
+| `Arrays.asList()` | `set()` only | Yes | View over the array |
 
 ### Interview Question for Chapter 2
 
@@ -684,6 +723,20 @@ public class OrderService {
 }
 ```
 
+> **Architect's Note:** Every `List` returned from a REST endpoint is a memory and latency liability proportional to its size. Validate `size` with `@Max` (or rely on Spring Data's `spring.data.web.pageable.max-page-size`, default 2000), and never expose repository methods like `findByCustomerId()` that return an unbounded `List` for a key that can grow without limit. A single "customer with 400k orders" will turn into a multi-hundred-MB JSON response, a long GC pause, and a timeout at the gateway.
+
+```java
+@Validated
+@RestController
+public class ProductController {
+    @GetMapping("/api/products")
+    public List<ProductDTO> getProducts(@RequestParam(defaultValue = "0") @Min(0) int page,
+                                        @RequestParam(defaultValue = "20") @Max(200) int size) {
+        return productService.findAll(page, size); // hard ceiling on response size
+    }
+}
+```
+
 ### Key Methods Unique to List
 ```java
 // Positional access
@@ -728,6 +781,8 @@ List<String> safeSub = new ArrayList<>(original.subList(1, 4));
 ```
 
 **Production Scenario:** A developer returned `list.subList(0, 10)` from a service method. The caller stored it. Later, the original list was cleared. The subList now threw CME on every access, causing intermittent 500 errors.
+
+> **Architect's Note:** `subList` also causes a quieter failure: **memory retention**. A view holds a reference to its parent, so caching "the top 10" via `bigList.subList(0, 10)` keeps the entire million-element parent list alive for as long as the cache entry lives. Heap dumps show a huge `ArrayList` retained by a tiny `SubList`. Any view (`subList`, `keySet()`, `values()`, `entrySet()`, `Collections.unmodifiableXxx`) that outlives the method that created it should be copied: `List.copyOf(bigList.subList(0, 10))`.
 
 ---
 
@@ -795,6 +850,14 @@ public class DataImportService {
 }
 ```
 
+> **Production Insight:** Two subtle issues in deduplication code like `DataImportService`: (1) `toLowerCase()` without an argument uses the JVM default locale -- on a server with a Turkish locale, `"TITLE@X.COM".toLowerCase()` produces a dotless `i` and two "identical" emails no longer match; use `toLowerCase(Locale.ROOT)`. (2) An in-memory `Set` only deduplicates within one invocation on one pod. Across retries, restarts, and replicas, uniqueness must be enforced by a database unique constraint or an idempotency-key store -- the `Set` is an optimization, not the guarantee.
+
+```java
+String normalized = customer.getEmail().trim().toLowerCase(Locale.ROOT);
+if (processedEmails.add(normalized)) { ... }
+// plus, in the schema: CREATE UNIQUE INDEX ux_customer_email ON customer (lower(email));
+```
+
 ### Sub-interfaces
 - **SortedSet\<E\>**: Elements maintained in sorted order. Provides `first()`, `last()`, `headSet()`, `tailSet()`, `subSet()`.
 - **NavigableSet\<E\>** (Java 6+): Extends SortedSet with navigation methods: `lower()`, `floor()`, `ceiling()`, `higher()`, `pollFirst()`, `pollLast()`.
@@ -832,6 +895,8 @@ Set<String> added = new HashSet<>(newPerms);   added.removeAll(oldPerms);
 Set<String> removed = new HashSet<>(oldPerms); removed.removeAll(newPerms);
 auditLog.record(role, added, removed);
 ```
+
+> **Production Insight:** Bulk set operations have a hidden performance trap. `AbstractSet.removeAll(c)` chooses its strategy by size: when the set is not larger than `c`, it iterates the set and calls `c.contains(e)` for each element. If `c` is a `List`, each `contains` is O(m), so the operation degrades to O(n x m) -- seconds instead of milliseconds for collections of ~100K elements. `retainAll` always calls `c.contains`. Always pass a `Set` as the argument: `set.removeAll(new HashSet<>(list))`. For very large id sets (millions), push the set algebra into the database (`EXCEPT`, anti-joins) or use compressed bitmaps such as RoaringBitmap (Chapter 22).
 
 ---
 
@@ -901,6 +966,18 @@ public class EmailQueueService {
 }
 ```
 
+> **Architect's Note:** `EmailQueueService` is a teaching example, not a production design. It has three defects that surface under real load: (1) `LinkedList` is accessed by HTTP threads (`offer`) and the scheduler thread (`poll`) with no synchronization, so elements are lost or the list is corrupted; (2) the queue lives on the heap, so every redeploy or pod eviction drops pending emails; (3) re-queuing on failure with no retry limit turns one poison message into an infinite loop and the unbounded queue grows until `OutOfMemoryError`. In-process, use a bounded `BlockingQueue` with a retry counter; across restarts, use a durable broker (Kafka, RabbitMQ, SQS) with a dead-letter queue.
+
+```java
+private final BlockingQueue<EmailRequest> queue = new ArrayBlockingQueue<>(10_000);
+
+public boolean queueEmail(EmailRequest r) {
+    return queue.offer(r); // false = back-pressure: return 429/503, do not block the request thread
+}
+```
+
+---
+
 ---
 
 ## 2.6 Deque\<E\> Interface
@@ -916,6 +993,8 @@ It can be used as both a **Queue (FIFO)** and a **Stack (LIFO)**, making it more
 - Undo/redo functionality
 - Sliding window algorithms
 - Browser history (back/forward)
+
+> **Production Insight:** `ConfigurationService.updateConfig()` writes the cache before the database. If `save()` fails, this pod serves a value that was never persisted; and in a 6-replica deployment, the other 5 pods never see the change at all. Persist first, then publish an invalidation (Spring Cloud Bus, Redis pub/sub, or a short TTL) so every instance converges. Likewise, `ReportService` pulls the whole `orders` table into heap to count it -- a `GROUP BY` query returns the same `Map<String, Long>` with a few KB of traffic instead of the full table.
 
 ### Key Methods
 ```java
@@ -959,6 +1038,8 @@ Reasons:
 
 **Rule:** Always use `ArrayDeque` instead of `LinkedList` for Stack/Queue behavior. The only exception is when you need null elements (ArrayDeque forbids nulls).
 
+> **Production Insight:** `ArrayDeque` grows by doubling but never shrinks. A deque used as a work buffer that briefly held 2M elements during a traffic spike keeps a 2M-slot array (about 8 MB with compressed oops) for the rest of the JVM's life. For long-lived buffers with bursty load, either bound the size or replace the instance after the burst drains.
+
 ### Enterprise Usage
 ```java
 @Service
@@ -981,6 +1062,10 @@ public class AuditTrailService {
     }
 }
 ```
+
+> **Architect's Note:** `AuditTrailService` is a Spring singleton shared by all request threads, and `ArrayDeque` is not thread-safe -- concurrent `addFirst()`/`removeLast()` calls corrupt `head`/`tail`. Do not "fix" it with `ConcurrentLinkedDeque` either: its `size()` is O(n) and not atomic with the add, so the size check becomes both slow and racy. A bounded `LinkedBlockingDeque(1000)` (drop the oldest when `offerFirst()` returns false) or a `synchronized` wrapper around the `ArrayDeque` is the correct choice for a bounded in-memory history.
+
+---
 
 ---
 
@@ -1106,6 +1191,24 @@ multiMap.computeIfAbsent("category", k -> new ArrayList<>()).add("item2");
 multiMap.get("category").add("item1"); // NullPointerException!
 ```
 
+> **Architect's Note:** Three subtle semantics of these methods cause real bugs:
+> 1. `putIfAbsent(id, loadFromDB())` evaluates `loadFromDB()` **on every call**, even when the key is present -- Java evaluates arguments eagerly. Use `computeIfAbsent(id, this::loadFromDB)` so the loader runs only on a miss.
+> 2. A remapping function that returns `null` **removes** the mapping in `compute`, `computeIfPresent` and `merge`. This is useful for "decrement and delete at zero", and surprising if accidental.
+> 3. `getOrDefault(k, def)` on `HashMap` returns `null`, not `def`, when the key is present but explicitly mapped to `null`. Avoid storing `null` values in maps; `ConcurrentHashMap` forbids them for exactly this reason.
+
+> **Architect's Note:** The mapping function passed to `computeIfAbsent()` must be short and must not modify the same map. On `HashMap` (Java 9+) a re-entrant modification throws `ConcurrentModificationException`; on `ConcurrentHashMap` it throws `IllegalStateException: Recursive update` (Java 9+) or could livelock on Java 8. The function also runs while the bin is locked in `ConcurrentHashMap`, so a remote call inside `computeIfAbsent()` blocks every other writer that hashes to that bin. Load expensive values outside the map, or store a future so the lock is held only long enough to insert it.
+
+```java
+// BAD: remote call executes while the CHM bin lock is held
+prices.computeIfAbsent(sku, k -> pricingClient.fetch(k));
+
+// BETTER: Caffeine AsyncLoadingCache stores a CompletableFuture; the load runs on an executor
+AsyncLoadingCache<String, Price> prices = Caffeine.newBuilder()
+    .maximumSize(50_000)
+    .expireAfterWrite(Duration.ofMinutes(5))
+    .buildAsync(pricingClient::fetch);
+```
+
 ### Interview Questions for Chapter 2
 
 **Q: What is the difference between offer() and add() in Queue?**
@@ -1221,13 +1324,13 @@ Growth Pattern (starting from default capacity 10):
 Capacity:  10 -> 15 -> 22 -> 33 -> 49 -> 73 -> 109 -> 163 -> 244 -> ...
 
 To store 1,000,000 elements:
-- Number of resizes: ~44 times
+- Number of resizes: ~29 times (1.5x growth: 10 x 1.5^29 is about 1.3M)
 - Total elements copied across all resizes: ~2,000,000 (2x total elements)
 - Amortized cost per add(): O(1) -- despite O(n) individual resizes
 
 Pre-sizing avoidance:
 new ArrayList<>(1_000_000)  -- ZERO resizes, ZERO copies
-new ArrayList<>()          -- 44 resizes, 2M copies
+new ArrayList<>()          -- ~29 resizes, ~2M copies
 ```
 
 **Production Rule:** Always pre-size ArrayList when you know or can estimate the size:
@@ -1236,6 +1339,8 @@ new ArrayList<>()          -- 44 resizes, 2M copies
 List<DTO> dtos = new ArrayList<>(entities.size()); // Pre-sized
 for (Entity e : entities) { dtos.add(toDTO(e)); }
 ```
+
+> **Production Insight:** Amortized O(1) hides two production costs. First, each growth step briefly needs **both** the old and new arrays in memory (about 2.5x the final size at the moment of the last copy). Second, on G1 every backing array larger than half a heap region is a *humongous* object allocated directly in the old generation; a list growing past a few hundred thousand elements can trigger a burst of humongous allocations (see Chapter 16.2). For large lists, presize from a known count -- or better, do not materialize the list at all and stream the data (Chapter 19.5).
 
 ### Thread Safety
 **ArrayList is NOT thread-safe.** For concurrent access:
@@ -1277,6 +1382,16 @@ public class ProductService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** Three refinements for modern code:
+> - On Java 16+, prefer `stream().map(...).toList()` over wrapping `Collectors.toList()` in `Collections.unmodifiableList(...)`: it is shorter, already unmodifiable, and permits `null` elements.
+> - Removing elements inside an index loop (`list.remove(i)`) is O(n) per removal and O(n^2) overall; `list.removeIf(predicate)` compacts the array in a single O(n) pass.
+> - `ArrayList` is a poor queue: `remove(0)` shifts every element. Code that repeatedly takes from the front of a "work list" should use `ArrayDeque`. For long-lived lists that have finished growing, `trimToSize()` releases up to a third of the backing array.
+
+> **Architect's Note:** `ArrayList` is the default list for a reason: contiguous references, amortized O(1) append and excellent CPU-cache behavior. The two production costs are (1) growth copies -- each resize allocates a new array 1.5x larger and copies everything, so a list built to 10M elements goes through dozens of resizes and leaves large garbage arrays behind (pre-size with `new ArrayList<>(expected)` when the size is known, e.g. from a DB count or page size), and (2) `remove(0)` / `add(0, x)` shift every element -- if you remove from the front, you wanted an `ArrayDeque`.
+
 
 ---
 
@@ -1389,6 +1504,8 @@ LinkedList in Memory:   [A]-->[somewhere in heap][B]-->[elsewhere][C]...
 
 **Benchmark Reality:** Even for operations where LinkedList has O(1) complexity (like insertion at a known iterator position), ArrayList is often faster in practice due to CPU cache effects -- up to 10x faster for sequential access patterns.
 
+> **Architect's Note:** Precise numbers (compressed oops, Chapter 15): a `LinkedList.Node` is 24 bytes versus a 4-byte array slot in `ArrayList`, so the structure alone is about 6x larger, before counting the elements. In over a decade of production code reviews, legitimate uses of `LinkedList` are rare enough that many teams ban it via static analysis and use `ArrayList` for lists and `ArrayDeque` for queues. When you need O(1) removal of arbitrary known entries (for example an LRU), use a structure designed for it (`LinkedHashMap`, Caffeine) rather than a general-purpose `LinkedList`.
+
 ### Interview Questions for List Implementations
 
 **Q: A developer says "I use LinkedList because insertion is O(1)". Is that correct?**
@@ -1396,6 +1513,7 @@ A: Partially. Insertion at a KNOWN position (via iterator) is O(1). But finding 
 
 **Q: When would you actually use LinkedList in production?**
 A: Almost never as a List. The only valid use is as a `Deque` (double-ended queue) when you need both `addFirst()` and `addLast()` O(1). But even then, `ArrayDeque` is faster. LinkedList's real niche: when you need to remove elements during iteration using `Iterator.remove()` without shifting.
+
 
 ---
 
@@ -1425,6 +1543,9 @@ List<String> list = Collections.synchronizedList(new ArrayList<>());
 // OR use CopyOnWriteArrayList for concurrent read-heavy scenarios
 List<String> list = new CopyOnWriteArrayList<>();
 ```
+
+> **Production Insight:** `Vector` and `Stack` still appear in legacy code. Their per-method `synchronized` gives a false sense of safety: compound actions (`if (!v.contains(x)) v.add(x)`) and iteration are still racy, while every single call pays for a lock. Migrate to `ArrayList` (thread-confined), `CopyOnWriteArrayList` (read-mostly shared) or a `java.util.concurrent` queue.
+
 
 ---
 
@@ -1536,6 +1657,11 @@ Old array is eventually GC'd when iterator finishes
 
 **Warning:** CopyOnWriteArrayList is TERRIBLE for write-heavy workloads. Adding 1000 elements to a list of 10,000 creates 1000 array copies of ~10,000 elements each = 10 million element copies!
 
+> **Production Insight:** Snapshot iteration has semantic consequences, not just performance ones. A listener that unregisters itself may still receive the event currently being dispatched (the iterator holds the old array), and a listener registered during dispatch will not receive it. Design listeners to tolerate one late event. Also remember that `CopyOnWriteArrayList.addIfAbsent` and `CopyOnWriteArraySet.add` are O(n) scans plus an O(n) copy. Do the write-rate arithmetic in Chapter 21.5 before choosing copy-on-write for anything that changes per request.
+
+> **Architect's Note:** Every write copies the entire array, so a 10,000-element COW list written 100 times per second generates megabytes of garbage per second and serializes writers on a single lock. Reserve it for small, read-mostly data (listeners, interceptors, routing rules). Its iterators are snapshots: a listener added during a broadcast will not receive the event currently being dispatched -- usually desirable, but document it.
+
+
 ---
 
 # Chapter 4: Set Implementations Deep Dive
@@ -1634,6 +1760,13 @@ System.out.println(set.contains(list1)); // FALSE! hashCode changed!
 
 **Production Rule:** Objects stored in HashSet (or used as HashMap keys) must be effectively immutable. Use `String`, `Integer`, `Long`, `enum`, or immutable records.
 
+> **Architect's Note:** A `HashSet<String>` used for deduplication only protects **one JVM, one process lifetime**. In a horizontally scaled service with retries, the same message can reach a different pod, or arrive after a restart. Real idempotency needs a durable check -- a unique constraint or an idempotency-key table in the database. In-memory sets are a fast first filter; for long-running stream deduplication bound them with a time window (a Caffeine cache with `expireAfterWrite`) or a Bloom filter, otherwise they grow forever (about 40 bytes per entry plus the element itself). JPA entities in a `HashSet` have their own traps -- see Chapter 19.3.
+
+> **Architect's Note:** A `HashSet` is a `HashMap` with a dummy value, so it inherits HashMap costs: roughly 32-48 bytes of overhead per element plus the element itself. For deduplicating millions of IDs consider a `BitSet` (dense integer IDs), a sorted primitive array or a primitive set library. For deduplicating unbounded streams (event IDs, idempotency keys) a set is a memory leak -- use a bounded/expiring structure (Caffeine, Redis with TTL) or a database unique constraint.
+
+> **Production Insight:** Every `HashSet` is only as correct as its elements' `equals`/`hashCode`. JPA entities, mutable DTOs and objects whose hash uses a generated ID are the classic cause of "duplicate" elements and failed `contains`/`remove` calls. See Chapter 19 for entity equality rules.
+
+
 ---
 
 ## 4.2 LinkedHashSet
@@ -1681,6 +1814,9 @@ public class NavigationService {
     }
 }
 ```
+
+> **Production Insight:** Use `LinkedHashSet` whenever iteration order leaks to the outside world -- JSON arrays in API responses, generated SQL `IN` lists, log output, test assertions. `HashSet` order depends on capacity and hash codes and can change between JDK versions or after a resize, producing flaky tests and non-deterministic responses that break ETags and contract tests.
+
 
 ---
 
@@ -1744,6 +1880,10 @@ TreeSet<Employee> safe = new TreeSet<>(
 );
 ```
 
+> **Production Insight:** Two more comparator bugs appear regularly in production:
+> - **Subtraction comparators overflow:** `(a, b) -> a.getAmount() - b.getAmount()` gives the wrong sign when the difference exceeds `Integer.MAX_VALUE` (for example, large negative and positive values), silently corrupting `TreeSet`/`TreeMap` ordering. Use `Integer.compare` / `Comparator.comparingInt`.
+> - **Null handling:** `Comparator.comparing(Employee::getDepartment)` throws `NullPointerException` on the first null department -- often only with production data. Make the policy explicit: `Comparator.comparing(Employee::getDepartment, Comparator.nullsLast(Comparator.naturalOrder()))`.
+
 ### Enterprise Usage
 ```java
 @Service
@@ -1767,6 +1907,13 @@ public class PricingService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** The `PricingService` example loads all tiers from the database on **every** `findTier` call. In production, build the `NavigableSet` (or a `TreeMap<Integer, PriceTier>` keyed by minimum quantity, which makes `floorEntry(quantity)` read naturally without a dummy search object) once, publish it as an immutable snapshot through a `volatile` field, and refresh it on a schedule or on a change event (Chapter 16.1). Sorted structures are ideal for read-mostly reference data precisely because they can be built once and shared lock-free.
+
+> **Architect's Note:** `TreeSet` uses the `Comparator` (or `compareTo`) for equality, **not** `equals`. A comparator that compares only `price` silently drops distinct products with equal prices. Always add a unique tie-breaker (`thenComparing(Product::getId)`). Each element also costs a ~40-byte tree node and lookups chase ~log2(n) pointers; for read-only sorted data, a sorted array with `Arrays.binarySearch` is far cheaper.
+
 
 ---
 
@@ -1821,6 +1968,11 @@ public class SecurityService {
 
 ### Performance
 All operations are **O(1)** using bitwise operations. EnumSet is the **fastest Set implementation** in Java.
+
+> **Production Insight:** `EnumSet` and `EnumMap` are internally keyed by `ordinal()`. That is perfect in memory but dangerous if ordinals leak into **persistence or messages**: inserting a new constant in the middle of an enum shifts every ordinal after it. Persist enums by name (`@Enumerated(EnumType.STRING)`, JSON strings), and if you store a permission set as a bitmask for compactness, define explicit, stable bit positions per constant rather than relying on declaration order.
+
+> **Production Insight:** `EnumSet` is a bit vector (a single `long` for up to 64 constants), so `contains`, `addAll` and `retainAll` are single bitwise operations. It is the ideal representation for permissions, feature flags, status filters and role sets. Prefer it over `Set<String>` for any closed set of values; it also gives you compile-time safety.
+
 
 ---
 
@@ -1963,6 +2115,18 @@ for (int x : pq) { ... } // NOT in sorted order!
 
 **Production Tip:** Use PriorityQueue when you only need the min/max element repeatedly (scheduling, top-N). If you need all elements sorted, use `TreeSet` or sort a `List`.
 
+> **Architect's Note:** For "top K of N" (top 10 products out of 5 million sales rows), do **not** add all N elements to a max-heap. Keep a **min-heap of size K**: O(N log K) time and O(K) memory.
+>
+> ```java
+> PriorityQueue<Sale> top = new PriorityQueue<>(k + 1, Comparator.comparingLong(Sale::amount));
+> for (Sale s : sales) {            // can be a stream over a DB cursor
+>     top.offer(s);
+>     if (top.size() > k) top.poll(); // evict the smallest of the current top K
+> }
+> ```
+>
+> Two further pitfalls: `PriorityQueue` is unbounded and not thread-safe (use `PriorityBlockingQueue` across threads, and bound it yourself), and **mutating an element's priority while it is in the queue silently breaks the heap invariant** -- remove it, update it, then re-insert it.
+
 ### Interview Questions for Queue/Deque Implementations
 
 **Q: What is the time complexity of PriorityQueue.remove(Object)?**
@@ -1970,6 +2134,13 @@ A: O(n). It performs a linear search to find the element, then O(log n) sift ope
 
 **Q: Why does ArrayDeque use a power-of-2 array size?**
 A: To enable bitwise AND for index wrapping: `index & (length - 1)` instead of `index % length`. Bitwise AND is ~10x faster than modulo on most CPUs.
+
+> **Architect's Note:** This answer describes the JDK 8 implementation. Since JDK 9, `ArrayDeque` was rewritten: capacity is no longer forced to a power of two and indexes wrap with simple comparisons (`if (++i >= length) i = 0`). The interview point still stands for `HashMap`, whose table length is always a power of two. Being able to say "this changed in JDK 9" is the kind of precision that distinguishes an architect-level answer.
+
+> **Architect's Note:** `PriorityQueue` is not thread-safe and its iterator does **not** return elements in priority order (only `poll()` does). For scheduling across threads use `PriorityBlockingQueue` (unbounded -- guard capacity yourself) or `DelayQueue`. For top-K over a large stream keep a min-heap of size K: O(n log K) time and O(K) memory instead of sorting the full dataset.
+
+> **Production Insight:** Priority-based job queues can starve low-priority work indefinitely under sustained load. Production schedulers add **aging** (priority rises with wait time) or use separate queues per priority with weighted polling.
+
 
 ---
 
@@ -2026,6 +2197,9 @@ queue.offer("A"); queue.offer("B"); queue.offer("C");
 String first = queue.poll(); // "A"
 ```
 
+> **Architect's Note:** `ArrayDeque` is the correct default for stacks, FIFO queues and sliding windows in single-threaded code: a circular array with no per-element node, faster than both `Stack` and `LinkedList`. It rejects `null` (so `poll()` returning `null` unambiguously means empty). For cross-thread hand-off use a `BlockingQueue` -- `ArrayDeque` gives no memory-visibility guarantees.
+
+
 ---
 
 ## 5.3 LinkedList as Queue
@@ -2047,6 +2221,8 @@ String head = queue.poll(); // "A"
 **Use LinkedList only when you need:**
 - A list that also acts as a queue
 - Frequent insertion/removal at arbitrary positions during concurrent iteration
+
+> **Production Insight:** `LinkedList` permits `null` elements, but `Queue.poll()` and `peek()` use `null` to mean "empty". A `null` element in a queue is therefore indistinguishable from an empty queue and typically causes a consumer loop to stop early. Treat a need for `null` queue elements as a design smell; use a sentinel object or `Optional` wrapper instead.
 
 ---
 
@@ -2127,6 +2303,23 @@ public class InMemoryCacheService<K, V> {
 }
 ```
 
+> **Architect's Note:** `InMemoryCacheService` illustrates the API, but it contains three defects that regularly cause production incidents:
+> 1. **Thread safety:** a `@Service` is a singleton shared by all request threads; concurrent `put` on a `HashMap` can lose entries or corrupt the table (see Section 7.7 and Chapter 24.3).
+> 2. **Unbounded growth:** expired entries are removed only when the same key is read again. Keys that are never read again stay forever -- a slow memory leak.
+> 3. **Race between check and remove:** another thread may refresh the entry between `isExpired()` and `remove(key)`, deleting a fresh value.
+>
+> The production equivalent is a single line of Caffeine, which provides bounds, expiry, thread safety and statistics:
+>
+> ```java
+> Cache<K, V> cache = Caffeine.newBuilder()
+>         .maximumSize(10_000)
+>         .expireAfterWrite(Duration.ofMinutes(5))
+>         .recordStats()
+>         .build();
+> ```
+>
+> See Chapter 20 for cache design in depth.
+
 ### Deep Theory: HashMap Initial Capacity Calculation
 
 ```java
@@ -2147,6 +2340,9 @@ Map<K,V> map = new HashMap<>(1000); // Threshold = 750, resizes at 750 entries!
 ```
 
 **Production Impact:** A HashMap created to hold 10,000 entries with default capacity will resize 10 times (16->32->...->16384). Each resize rehashes ALL entries. Pre-sizing eliminates this completely.
+
+> **Production Insight:** Presizing has a cost on the other side too. The table length is rounded up to a power of two and iteration visits every slot, so a map presized for 1,000,000 entries but holding 100 is slow to iterate, slow to `clear()`, and keeps a ~4 MB table alive (and, on G1, possibly a humongous one). Presize to the **expected** size, not the theoretical maximum. For reference data loaded once at startup, build with `HashMap.newHashMap(n)` and then publish `Map.copyOf(map)` -- the immutable copy is sized exactly and is safe to share across threads. Full sizing math is in Chapter 15.6.
+
 
 ---
 
@@ -2220,6 +2416,9 @@ put(D)  -> [C, A, D]     removeEldestEntry? size=4 > 3, YES -> removes B (head)
 
 **Thread Safety Warning:** LinkedHashMap is NOT thread-safe. Always wrap with `Collections.synchronizedMap()` or use `ConcurrentHashMap` with manual LRU tracking.
 
+> **Architect's Note:** Two clarifications that matter in production. First, with `accessOrder = true`, even `get()` is a **structural modification** (it moves the entry to the tail), so *every* access -- reads included -- must hold the lock; a `ReadWriteLock` does not help because reads also write. Second, "ConcurrentHashMap with manual LRU tracking" is far harder than it sounds (you must keep a concurrent recency order consistent with the map under races). In practice: a synchronized `LinkedHashMap` for small, low-contention caches, and Caffeine for anything on a hot path -- it is concurrent, bounded, and its W-TinyLFU policy usually achieves a better hit rate than pure LRU.
+
+
 ---
 
 ## 6.3 TreeMap
@@ -2262,6 +2461,26 @@ public class TimeSeriesService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** Production refinements for `TimeSeriesService`:
+> - **Concurrency:** `TreeMap` is not thread-safe; if `record` is called from request threads, use `ConcurrentSkipListMap`, which offers the same `NavigableMap` API (`subMap`, `floorEntry`, `headMap`) with lock-free concurrent access.
+> - **Unbounded growth:** a time series must have retention. Navigable views make eviction cheap: `metrics.headMap(cutoff).clear()` removes everything older than the cutoff in one call.
+> - **Live views:** `subMap(...)` returns a **view** backed by the map, not a copy. Returning it to a controller that serializes it while another thread records new values leads to inconsistent results (or `ConcurrentModificationException` with `TreeMap`). Return `new TreeMap<>(metrics.subMap(...))` or an immutable list of DTOs.
+> - **Duplicate timestamps:** two metrics with the same `Instant` overwrite each other. If that is possible, key by `(timestamp, sequence)` or store a list per timestamp.
+>
+> ```java
+> private final ConcurrentNavigableMap<Instant, MetricValue> metrics = new ConcurrentSkipListMap<>();
+>
+> @Scheduled(fixedRate = 60_000)
+> public void enforceRetention() {
+>     metrics.headMap(Instant.now().minus(Duration.ofHours(24))).clear();  // O(k log n) for k removed
+> }
+> ```
+
+> **Architect's Note:** Reach for `TreeMap` when the business question is about ranges or neighbours: "which tariff applies at this timestamp" (`floorEntry`), "which node owns this hash" (`ceilingEntry` on a consistent-hash ring), "events between t1 and t2" (`subMap`). These are O(log n) one-liners that otherwise become error-prone loops. For concurrent access use `ConcurrentSkipListMap`.
+
 
 ---
 
@@ -2353,6 +2572,13 @@ public class MetricsService {
 }
 ```
 
+> **Production Insight:** The `RateLimiter` above is a correct use of `ConcurrentHashMap` atomics but not a production rate limiter:
+> - **Fixed window bursts:** a client can send the full quota at 00:59 and again at 01:00 -- twice the limit within two seconds. Sliding windows or token buckets avoid this.
+> - **Unbounded key cardinality:** keys come from clients. An attacker rotating random client ids grows the map until the next `clear()`; between resets it can hold millions of entries. Bound it (Caffeine with `expireAfterAccess`) or key by an authenticated identity.
+> - **Per-pod limits:** with 10 replicas, each pod enforces the limit independently, so the effective limit is 10x. Distributed limits belong in the API gateway or a shared store (for example Redis-backed token buckets via Bucket4j).
+>
+> `MetricsService` shows the right counter pattern: `computeIfAbsent(...).increment()` on a `LongAdder` is lock-free on the hot path and scales under contention far better than `AtomicLong`. In a Spring Boot service, prefer Micrometer counters, which are built on the same idea and are exported to your monitoring system.
+
 ### Deep Theory: ConcurrentHashMap Cooperative Resize (Transfer)
 
 ```
@@ -2392,6 +2618,9 @@ A: So that `hash & (capacity - 1)` can be used instead of `hash % capacity`. Bit
 **Q: A HashMap with 10M entries is taking 800MB of memory. How do you optimize?**
 A: 1) Pre-size to avoid resize copies. 2) Use primitive-specialized maps (Eclipse Collections IntObjectHashMap). 3) Use DTO/record keys instead of complex objects. 4) Consider off-heap storage (Chronicle Map). 5) Use WeakHashMap if entries can be GC'd. 6) Evaluate if all 10M entries need to be in memory.
 
+> **Architect's Note:** `ConcurrentHashMap` makes each operation atomic, not your algorithm. `get` followed by `put` is still a race; use `compute`, `merge` and `computeIfAbsent`. Keep the functions passed to them short and non-blocking: they run while the bin is locked, and a remote call inside `computeIfAbsent` stalls other keys in that bin. It also rejects `null` keys and values by design, so that `get() == null` unambiguously means "absent" under concurrency.
+
+
 ---
 
 ## 6.6 WeakHashMap
@@ -2414,6 +2643,9 @@ threadMetadata.put(t, new ThreadMetadata("worker-1"));
 // When thread 't' is no longer referenced and GC'd,
 // the entry is automatically removed from the map
 ```
+
+> **Architect's Note:** `WeakHashMap` is frequently misused as a cache. Its pitfalls: (1) only **keys** are weak -- if the value references the key (directly or indirectly), the entry is never collected; (2) stale entries are expunged only when the map is accessed, so an idle map keeps its values; (3) keys that are interned or otherwise strongly reachable (string literals, enum constants, cached `Integer`s) are never collected; (4) it is not thread-safe, and `Collections.synchronizedMap` around it serializes all access. Use it for *metadata attached to objects whose lifecycle you do not control*; use a bounded cache (Chapter 20) for caching. For per-class metadata, `ClassValue` is the purpose-built, class-loader-safe alternative.
+
 
 ---
 
@@ -2472,6 +2704,9 @@ public class OrderDashboardService {
 
 ### Performance
 All operations are **O(1)** - direct array access by ordinal index. No hashing needed.
+
+> **Production Insight:** `EnumMap` iterates in **declaration order** of the enum constants, which makes JSON output and reports deterministic -- an advantage over `HashMap` that is easy to overlook. It is also an excellent default for `Collectors.groupingBy` when the key is an enum: `groupingBy(Order::getStatus, () -> new EnumMap<>(OrderStatus.class), counting())`. Note that `getOrderStatistics()` above issues one query per status; a single `GROUP BY status` query mapped into an `EnumMap` is the production version.
+
 
 ---
 
@@ -2596,6 +2831,8 @@ Bucket[5]:          [K5]
 ### Phase 3: Untreeification (length <= 6)
 When a tree is reduced to UNTREEIFY_THRESHOLD (6) or fewer nodes (via removal), it's converted back to a LinkedList.
 
+> **Architect's Note:** Treeification is a defense against *bad luck*, not a performance feature. A `TreeNode` is roughly 56 bytes versus 32 for a regular `Node`, and the tree orders colliding keys efficiently only if they are `Comparable` (otherwise it falls back to class-name and identity-hash tie-breaking, and lookups may have to search both subtrees). With a reasonable `hashCode`, the probability of a bin reaching 8 entries at load factor 0.75 is about 0.00000006 -- so if you see many `HashMap$TreeNode` instances in a heap histogram, you have either a poor `hashCode` or someone deliberately sending colliding keys. Chapter 17 covers both diagnosis and hash-flooding defenses.
+
 ## 7.5 Load Factor and Rehashing
 
 ### Load Factor
@@ -2638,6 +2875,9 @@ Threshold: 12 -> 24 -> 48 ->  96 -> 192 -> 384 ->  768 -> ...
 (at load factor 0.75)
 ```
 
+> **Production Insight:** Resizing a large map is expensive for the thread doing it: it allocates a table twice the size and re-buckets every entry. In a latency-sensitive service that grows a multi-million-entry map lazily during the first requests, this shows up as p99 spikes and an allocation burst (possibly a humongous allocation in G1). Build big maps at startup, pre-sized, and publish them immutably.
+
+
 ## 7.6 Java 8 Improvements in HashMap
 
 | Feature | Java 7 | Java 8 |
@@ -2651,6 +2891,7 @@ Threshold: 12 -> 24 -> 48 ->  96 -> 192 -> 384 ->  768 -> ...
 **Why tail insertion matters:**
 - Java 7 (head insertion): Under concurrent resize, can create **infinite loops** in the linked list (circular reference)
 - Java 8 (tail insertion): Maintains insertion order within bucket, avoids circular reference issue
+
 
 ## 7.7 Null Key Handling
 ```java
@@ -2680,6 +2921,8 @@ Any subsequent get() that hits this bucket hangs the CPU at 100%.
 ```
 
 **Java 8 fix:** Uses **tail insertion** -- new entries are appended to the end of the chain. This maintains order and prevents circular references. However, HashMap is still NOT thread-safe. Always use ConcurrentHashMap for concurrent access.
+
+> **Production Insight:** The Java 8 fix removed the *resize loop*, but unsynchronized concurrent use of `HashMap` is still undefined behaviour. Observed failures on Java 8-21 include lost updates, `size()` drifting from the real entry count, entries that `get()` cannot find, `ClassCastException` between `Node` and `TreeNode` during treeification, and threads spinning at 100% CPU inside `HashMap$TreeNode` methods. The thread-dump signature -- several `RUNNABLE` threads with identical stacks inside `HashMap` across consecutive dumps -- is distinctive; Chapter 24.3 walks through such an incident.
 
 ### Interview Questions for HashMap/TreeMap Internals
 
@@ -2742,6 +2985,8 @@ A **self-balancing binary search tree** with the following properties:
 All operations (get, put, remove) are **O(log n)** guaranteed because the tree height is always ≤ 2·log₂(n+1).
 
 ---
+
+> **Architect's Note:** Red-black trees guarantee O(log n), but every level is a dependent pointer load. A `TreeMap` with 1 million entries needs roughly 20-40 node visits per lookup, many of them cache misses, which is why `TreeMap.get` is typically several times slower than `HashMap.get`. Use `TreeMap` when you need **ordering or range queries**, not as a general-purpose map. For read-only sorted data, a sorted array or `List` with `Collections.binarySearch` is more compact and more cache-friendly.
 
 ## 8.2 LinkedHashMap Internals
 
@@ -2857,6 +3102,11 @@ long total = map.reduceValues(4, Long::sum);
 | Atomic operations | Yes (compute, merge, etc.) | No |
 | Performance | Excellent under contention | Poor under contention |
 
+> **Architect's Note:** A precision point for interviews and design reviews: since Java 8, `Collections.synchronizedMap` overrides `putIfAbsent`, `compute`, `computeIfAbsent`, `merge` and friends to run under its mutex, so those individual calls **are** atomic. What it cannot give you is concurrency (one lock for the whole map) or safe iteration -- you must still wrap iteration in `synchronized (map) { ... }`. Separately, `ConcurrentHashMap`'s bulk operations (`forEach`, `search`, `reduce` with a `parallelismThreshold`) run on the shared `ForkJoinPool.commonPool()` when the map is larger than the threshold. In request-handling code, pass `Long.MAX_VALUE` as the threshold to keep them sequential and avoid competing with every parallel stream in the JVM.
+
+> **Production Insight:** `size()` on a `ConcurrentHashMap` sums striped counter cells and is only an estimate while updates are in flight; prefer `mappingCount()` for large maps and never use either as a concurrency guard (`if (map.size() < MAX) map.put(...)` will overshoot). For per-key counters under heavy contention store a `LongAdder` per key via `computeIfAbsent(k, x -> new LongAdder()).increment()`.
+
+
 ---
 
 
@@ -2935,6 +3185,9 @@ Need enum keys?                     -> EnumMap
 Need auto-cleanup of unused keys?   -> WeakHashMap
 ```
 
+> **Architect's Note:** Big-O tables describe how cost scales, not what it costs. In real services the constant factor -- object count, pointer chasing, boxing, GC tracing work -- often dominates, and two structures with the same complexity can differ several-fold in throughput and memory. Use these tables to rule options out, then measure the finalists with JMH and a heap histogram (Chapters 15, 16 and 23).
+
+
 ## 9.4 Queue/Deque Implementations Comparison
 
 | Operation | PriorityQueue | ArrayDeque | LinkedList |
@@ -2998,6 +3251,8 @@ ArrayList.contains(o): ~2.5 ms     (linear scan of 1M elements)
 
 **Critical Lesson:** The single most impactful optimization in Java code is replacing `list.contains()` with `set.contains()` inside a loop. This turns O(n^2) into O(n).
 
+> **Architect's Note:** Treat the timings above as orders of magnitude, not facts: they vary several-fold with hardware, JDK version, key types, data size relative to CPU caches, and whether the JIT has warmed up. The *ratios* are what matter in design reviews -- O(1) hash lookups versus O(n) scans differ by five to six orders of magnitude at a million elements, while `HashMap` versus `TreeMap` differ by a small constant factor. When the choice is close, settle it with a JMH benchmark on realistic data (Chapter 23), and remember that memory per entry (Chapter 15) is often the deciding factor for large collections, not nanoseconds per call.
+
 ---
 
 # Chapter 10: Real-Time Enterprise Usage Scenarios
@@ -3050,6 +3305,34 @@ public class ProductCacheService {
 }
 ```
 
+> **Production Insight:** The map-based cache shown here is fine for learning, but in production every runtime-written map needs an upper bound and an expiry policy. The most common collection-related OOM in Spring services is a singleton `Map` cache with unbounded key cardinality (user IDs, timestamps, query strings). Use Caffeine via `spring.cache.type=caffeine` with `maximumSize` and `expireAfterWrite`, and export hit/miss metrics (Chapter 20).
+
+
+> **Architect's Note:** This two-level cache demonstrates collection mechanics, but a design review would flag it:
+> - **Unbounded L1:** `ConcurrentHashMap` has no size limit; between clears it can grow to the full product catalog.
+> - **Thundering herd:** clearing all of L1 every five minutes sends every hot key to L2 or the database at the same moment.
+> - **Global lock in L2:** `synchronizedMap` around an access-ordered `LinkedHashMap` serializes every read (reads modify the access order).
+> - **Cache stampede:** concurrent misses for the same key all hit the database; nothing coordinates them.
+> - **Misleading annotation:** `@CacheEvict` applies to Spring's cache abstraction, not to these private maps, so it does nothing here.
+>
+> A production version replaces both maps with one bounded, self-loading cache:
+>
+> ```java
+> private final LoadingCache<String, ProductDTO> products = Caffeine.newBuilder()
+>         .maximumSize(50_000)
+>         .refreshAfterWrite(Duration.ofMinutes(5))   // hot keys refresh in the background
+>         .expireAfterWrite(Duration.ofMinutes(30))   // hard staleness bound
+>         .recordStats()
+>         .build(id -> productRepository.findById(id).map(mapper::toDTO)
+>                                       .orElseThrow(() -> new ProductNotFoundException(id)));
+>
+> public ProductDTO getProduct(String productId) {
+>     return products.get(productId);   // one load per key, concurrent callers wait for it
+> }
+> ```
+>
+> See Chapter 20 for the full caching design checklist.
+
 ## 10.2 Using Set for Uniqueness in Data Processing
 
 ```java
@@ -3077,6 +3360,8 @@ public class DataDeduplicationService {
     }
 }
 ```
+
+> **Production Insight:** The `processedIds` set deduplicates within **one call** only. Duplicates that arrive in different batches, on different pods, or after a restart pass straight through. For financial transactions, make the database the source of truth (a unique constraint on `transaction_id`, with `INSERT ... ON CONFLICT DO NOTHING` or catching the constraint violation) and use the in-memory set only to avoid pointless round trips within a batch. Also note that the returned list keeps the order of first occurrence -- a property worth documenting, because callers will start to depend on it.
 
 ## 10.3 Using List in REST API Responses
 
@@ -3110,6 +3395,11 @@ public class OrderController {
     }
 }
 ```
+
+> **Architect's Note:** Never return an unbounded `List` from a REST endpoint. Back response lists with pagination (`Pageable` with a server-side maximum page size, or keyset/cursor pagination for large tables) so payload size, serialization time and DB load stay bounded as data grows. Return `List.of()` rather than `null` for empty results, and return immutable copies so callers cannot mutate cached or managed objects.
+
+
+> **Architect's Note:** Pagination is a safety mechanism, so enforce it: cap `size` (for example `@Max(100)` or `spring.data.web.pageable.max-page-size`), because a client sending `size=1000000` turns this endpoint back into `findAll()`. `Page` runs an extra `count(*)` query on every request, which can cost more than the data query on large tables -- return a `Slice` when the UI does not need total counts. For deep pagination and APIs consumed by machines, keyset pagination (`WHERE id > :lastId ORDER BY id LIMIT :size`) stays fast at any depth; see Chapter 19.5. On Java 16+, `.toList()` replaces `.collect(Collectors.toList())` and returns an unmodifiable list.
 
 ## 10.4 Using ConcurrentHashMap in Multi-Threaded Systems
 
@@ -3157,6 +3447,9 @@ public class SessionManager {
 }
 ```
 
+
+> **Production Insight:** In-memory session maps work on a single instance and break silently when you scale out: the next request may reach a pod that has never seen the session. Use sticky sessions only as a stop-gap; the standard solution is externalized sessions (Spring Session with Redis or JDBC) or stateless tokens. Within a pod, also consider: (1) bots and unauthenticated traffic can create sessions far faster than the hourly cleanup removes them -- add a hard bound; (2) `removeIf` on a `ConcurrentHashMap` entry set is safe while other threads write (iteration is weakly consistent), but `getSessionStatistics()` walks the entire map on every call, so never expose it on a high-traffic endpoint without caching the result.
+
 ## 10.5 Using PriorityQueue in Scheduling Systems
 
 ```java
@@ -3193,6 +3486,11 @@ public class NotificationScheduler {
     }
 }
 ```
+
+> **Architect's Note:** An in-memory priority queue loses all pending work on deployment or crash. For durable scheduling persist jobs (a DB table polled with `SELECT ... FOR UPDATE SKIP LOCKED`, Quartz with a JDBC job store, or a broker with delayed delivery) and use the in-memory queue only as a short-lived buffer.
+
+
+> **Architect's Note:** `NotificationScheduler` has a concurrency bug that only appears under load: `schedule()` runs on request threads while `processNotifications()` runs on the scheduler thread, and `PriorityQueue` is not thread-safe -- concurrent `offer`/`poll` can corrupt the heap. Use `PriorityBlockingQueue`, or better, `DelayQueue`, which is designed for "release at time T". Beyond that: pending notifications are lost on restart or redeploy, every replica runs its own queue, and a permanently failing notification is retried every 30 seconds forever. Durable schedulers (a database table polled with `SELECT ... FOR UPDATE SKIP LOCKED`, Quartz in clustered mode, or db-scheduler) plus a maximum retry count solve all three.
 
 ## 10.6 Batch Processing with Collections
 
@@ -3235,6 +3533,8 @@ public class BatchExportService {
 }
 ```
 
+> **Production Insight:** `exportAllCustomers` uses offset pagination. Two problems appear at scale: (1) `PageRequest.of(page, 500)` becomes `OFFSET page*500`, so page 2,000 makes the database read and discard a million rows -- the export gets slower with every page; (2) rows inserted or deleted during the export shift page boundaries, causing skipped or duplicated customers. Keyset pagination (`findTop500ByIdGreaterThanOrderByIdAsc(lastId)`) fixes both. Also clear the persistence context between batches (`entityManager.clear()`), or managed entities accumulate for the whole export. In `processBatch`, `groupingBy` holds every result in memory; for large inputs, aggregate counts (`groupingBy(..., counting())`) and stream failures to a log or table instead.
+
 ### Deep Theory: Thread Safety Decision for Collections
 
 ```
@@ -3260,6 +3560,9 @@ if (!map.containsKey(key)) {
 // RIGHT: Atomic operation
 map.computeIfAbsent(key, k -> computeValue(k));
 ```
+
+> **Production Insight:** Chunk everything. Accumulating a whole file or table into one `List` before processing ties memory to input size -- the definition of a future OOM. Process in fixed-size chunks (e.g., 500-1,000 records), flush and clear the JPA persistence context per chunk, and use Spring Batch for restartability. Lists should be sized to the chunk, not to the dataset.
+
 
 ---
 
@@ -3308,6 +3611,9 @@ for (String item : cowList) {
 }
 ```
 
+> **Architect's Note:** `ConcurrentModificationException` is a best-effort detector, not a guarantee: fail-fast iterators throw *sometimes*, and the same bug can also corrupt state silently. When you see it in a multi-threaded service, don't just switch to an iterator-safe collection to silence it -- find out which threads share the collection and establish a clear ownership or hand-off model.
+
+
 ## 11.2 Fail-Fast vs Fail-Safe Iterators
 
 | Feature | Fail-Fast | Fail-Safe |
@@ -3318,6 +3624,8 @@ for (String item : cowList) {
 | Memory | No extra memory | Extra memory for copy |
 | Reflects changes | N/A (throws) | No (snapshot of original) |
 | Use case | Single-threaded | Multi-threaded |
+
+> **Architect's Note:** Two corrections to common folklore. First, fail-fast is **best-effort**: the Javadoc explicitly says `ConcurrentModificationException` cannot be guaranteed in the presence of unsynchronized concurrent modification, so never rely on CME to detect races -- its absence proves nothing. Second, "fail-safe" is an informal term covering two different guarantees: `CopyOnWriteArrayList` iterates a true **snapshot**, while `ConcurrentHashMap` iterators are **weakly consistent** -- they traverse the live table and may or may not reflect updates made after the iterator was created, but never throw CME and never return an element twice. Code that needs a consistent view of a `ConcurrentHashMap` must build it itself (for example, `Map.copyOf(map)` -- which is still not atomic with respect to concurrent writers).
 
 ### How Fail-Fast Detection Works (modCount)
 ```java
@@ -3397,6 +3705,15 @@ public class Employee {
 }
 ```
 
+
+> **Production Insight:** In modern Java, a **record** generates correct `equals`, `hashCode` and `toString` from its components, eliminating this entire class of bug for value types:
+>
+> ```java
+> public record EmployeeKey(long departmentId, String employeeCode) { }
+> ```
+>
+> Two design decisions remain. `getClass() != o.getClass()` (used above) keeps `equals` symmetric across subclasses; `instanceof` allows subclass equality but can break symmetry if a subclass adds state -- and it is the form you need for Hibernate proxies (see Chapter 19.3 for the entity-specific pattern). And `Objects.hash(...)` allocates a varargs array and boxes primitives on every call; it is fine for most code but worth hand-writing for keys hashed millions of times per second (Chapter 17.1).
+
 ## 11.4 Mutable Keys in Maps
 
 ```java
@@ -3460,6 +3777,9 @@ Map<String, Object> map = HashMap.newHashMap(expectedSize);
 // 3. Use specialized collections for primitives (consider Eclipse Collections, Trove)
 // Java collections box primitives: int -> Integer (16 bytes overhead per element)
 ```
+
+> **Architect's Note:** Section 11.6 lists the tactics; Chapter 15 gives the numbers behind them. The essential figures with default JVM settings (heap under ~32 GB): an `Integer` costs 16 bytes and a `Long` 24 bytes versus 4 and 8 as primitives; a `HashMap` entry costs ~37-43 bytes of structure before counting key and value; a `LinkedList` node costs 24 bytes. A `HashMap<Long, Long>` therefore spends roughly 85-90 bytes to store 16 bytes of data. Before optimizing, measure: `jcmd <pid> GC.class_histogram` shows immediately whether boxing and map nodes dominate the heap.
+
 
 ---
 
@@ -3555,6 +3875,9 @@ TreeMap<String, List<Order>> sortedByCity = orders.stream()
     ));
 ```
 
+> **Production Insight:** `groupingBy` materializes every group in memory at once. Grouping 10M rows by customer builds 10M list entries plus the group map. If you only need aggregates, use a downstream collector (`counting()`, `summingLong`, `reducing`) so each group holds one number instead of a list -- or push the aggregation into SQL `GROUP BY`.
+
+
 ## 12.4 Collectors.partitioningBy
 
 ```java
@@ -3611,6 +3934,25 @@ List<Order> immutable = orders.stream()
     .collect(Collectors.toUnmodifiableList());
 ```
 
+> **Production Insight:** Collector defaults that cause production bugs:
+>
+> | Collector | Default behaviour | Failure mode | Safer form |
+> |---|---|---|---|
+> | `toMap(k, v)` | Throws on duplicate keys | `IllegalStateException: Duplicate key` the first time production data has a duplicate | Always pass a merge function, or use `groupingBy` |
+> | `toMap(k, v)` with a null value | Uses `HashMap.merge`, which rejects null values | `NullPointerException` deep in the collector | Filter nulls, or map them to `Optional`/sentinels |
+> | `groupingBy(k)` | Returns a `HashMap` | Non-deterministic key order in JSON and reports | `groupingBy(k, LinkedHashMap::new, toList())` or `TreeMap::new` / `EnumMap` |
+> | `toList()` (Collector) | Mutability unspecified | Callers start mutating results; a future JDK could break them | `Stream.toList()` (Java 16+) or `toUnmodifiableList()` |
+> | `toSet()` | Returns a `HashSet` | Iteration order differs between runs and JDK versions | `toCollection(LinkedHashSet::new)` or `TreeSet::new` |
+>
+> ```java
+> Map<String, Order> latestById = orders.stream()
+>     .collect(Collectors.toMap(
+>         Order::getId,
+>         Function.identity(),
+>         BinaryOperator.maxBy(Comparator.comparing(Order::getUpdatedAt)), // explicit conflict policy
+>         LinkedHashMap::new));                                             // explicit map type and order
+> ```
+
 ## 12.6 forEach, replaceAll, compute Methods
 
 ```java
@@ -3640,6 +3982,10 @@ names.sort(Comparator.naturalOrder());
 names.sort(Comparator.reverseOrder());
 names.sort(Comparator.comparing(String::length));
 ```
+
+---
+
+> **Architect's Note:** `merge(word, 1, Integer::sum)` is idiomatic but allocates boxed `Integer`s for counts above 127. That is irrelevant for typical request-sized data and significant in tight loops over millions of elements -- where a `HashMap<String, int[]>` holder, a `LongAdder` value, or a primitive map such as fastutil's `Object2IntOpenHashMap` with `addTo(key, 1)` avoids the churn. On a `ConcurrentHashMap`, `merge` and `compute` are atomic per key, so the same frequency-count code is thread-safe there -- but not on a plain `HashMap` shared between threads.
 
 ---
 
@@ -4140,11 +4486,1806 @@ curl http://localhost:8080/api/inventory/categories/stats
 | Insertion-order tracking | `LinkedHashMap` | Preserves order, supports LRU |
 | Thread-safe map | `ConcurrentHashMap` | Lock-free reads, per-bucket locking |
 
+### Taking the Inventory Manager to Production
+
+The project above deliberately keeps everything in memory to showcase each collection. Before shipping something similar, an architect would require:
+
+| Area | Change | Where covered |
+|---|---|---|
+| Thread safety | Every collection field in a Spring singleton must be concurrent, immutable, or guarded | Chapter 21 |
+| Bounds | LRU and lookup caches become bounded Caffeine caches with metrics | Chapter 20 |
+| Persistence | The database is the source of truth; in-memory structures are derived, rebuildable views | Chapter 19 |
+| Reads | Catalog endpoints paginate and cap page size | Chapter 19.5 |
+| Priority queue | Restock requests go to a durable queue or table, not a `PriorityQueue` lost on restart | Chapter 10.5 note |
+| Sizing | Memory budget computed for the expected catalog size | Chapter 15.6 |
+| Observability | Cache hit rate, queue depth and collection sizes exported via Micrometer | Chapters 20 and 24 |
+
 ---
 
 
 
-# Chapter 14: Interview Preparation - 150+ Questions with Answers
+# Chapter 15: Memory Footprint and Object Layout of Collections
+
+> **Goal:** Be able to estimate, before writing a line of code, how many bytes a collection will cost in production -- and to prove the estimate with tools. At architect level, "it is O(1)" is not enough; you must also say "and it costs about 80 bytes per entry, so 20 million entries need about 1.6 GB of old generation".
+
+## 15.1 Why Memory Is an Architecture Concern
+
+### What
+Every collection you keep alive longer than a request becomes part of the **live data set** -- the memory that survives garbage collection. The live data set drives:
+- **Heap size**, which drives **container memory limits** and therefore **cloud cost**
+- **GC pause times and CPU** (more live objects = more marking work, more card scanning)
+- **Startup and warm-up time** (loading a 2 GB reference map takes time and allocates aggressively)
+- **Failure modes** (OOMKilled pods, `OutOfMemoryError: Java heap space`, GC death spirals)
+
+### Why
+Most developers think in elements. The JVM thinks in **objects**, and each object has a header, alignment padding and references. A `HashMap<Long, Long>` does not store 16 bytes per entry (two longs) -- it stores roughly **80+ bytes per entry**, because each entry is three or four separate objects.
+
+### How
+Learn the layout rules once (Section 15.2), memorize a small table of per-entry costs (Section 15.4), and verify with JOL and heap histograms (Section 15.5).
+
+## 15.2 Object Layout Fundamentals (HotSpot, 64-bit)
+
+```
++--------------------------------------------------+
+| Mark word (8 bytes)                              |  hash code, lock state, GC age
++--------------------------------------------------+
+| Class pointer (4 bytes compressed / 8 bytes)     |  which class this object is
++--------------------------------------------------+
+| Array length (4 bytes, arrays only)              |
++--------------------------------------------------+
+| Fields (primitives and references)               |
++--------------------------------------------------+
+| Padding up to a multiple of 8 bytes              |
++--------------------------------------------------+
+```
+
+| JVM configuration | Header (object) | Header (array) | Reference size | Typical when |
+|---|---|---|---|---|
+| Compressed oops + compressed class pointers (default) | 12 bytes | 16 bytes | 4 bytes | Heap below ~32 GB |
+| No compressed oops | 12-16 bytes | 16-20 bytes | 8 bytes | Heap of ~32 GB or more, or `-XX:-UseCompressedOops` |
+| Compact object headers (JDK 25, `-XX:+UseCompactObjectHeaders`) | 8 bytes | 12 bytes | 4 bytes | Opt-in on recent JDKs |
+
+All numbers in this chapter assume the **default configuration** (12-byte header, 4-byte references, 8-byte alignment). Exact values depend on JVM version and flags -- treat them as approximate and verify with JOL.
+
+### The 32 GB Cliff
+With compressed oops, a 32-bit reference is shifted by 3 bits (8-byte alignment), so it can address 2^32 x 8 = 32 GB. Cross that limit and every reference doubles to 8 bytes:
+
+```
+Heap -Xmx31g  -> compressed oops ON  -> HashMap.Node = 32 bytes
+Heap -Xmx33g  -> compressed oops OFF -> HashMap.Node = 48 bytes (approx.)
+
+Result: a reference-heavy application can hold LESS data at 33 GB than at 31 GB.
+```
+
+> **Architect's Note:** If a service needs between 32 GB and ~48 GB of heap, it is usually better to stay at 31 GB and shard, or to move bulk data off-heap, than to cross the compressed-oops boundary. Check with `java -XX:+PrintFlagsFinal -Xmx40g -version | grep UseCompressedOops`.
+
+## 15.3 The Cost of Boxing
+
+Collections store **references**, so primitives are boxed:
+
+| Type | Shallow size | Notes |
+|---|---|---|
+| `int` in `int[]` | 4 bytes | No object |
+| `Integer` | 16 bytes | 12 header + 4 value; values -128..127 are cached by `Integer.valueOf` |
+| `long` in `long[]` | 8 bytes | No object |
+| `Long` | 24 bytes | 12 header + 8 value + 4 padding; -128..127 cached |
+| `Double` | 24 bytes | Never cached |
+| `Boolean` | 16 bytes | Only two instances when using `Boolean.valueOf` / autoboxing |
+| Reference to any of the above | 4 bytes | Plus the object itself |
+
+```java
+// 1,000,000 ints, three ways (approximate, compressed oops)
+int[] primitive = new int[1_000_000];               // ~4 MB
+Integer[] boxed = new Integer[1_000_000];           // ~4 MB array + up to ~16 MB of Integer objects
+List<Integer> list = new ArrayList<>(1_000_000);    // ~4 MB array + ~16 MB Integers + 24 bytes list
+```
+
+So `List<Integer>` costs roughly **5x** an `int[]` for large values, and every element access is a pointer dereference to a separately allocated object.
+
+## 15.4 Per-Entry Footprint Reference Table
+
+The table shows the **structural** cost per element/entry, excluding the key and value objects themselves (compressed oops, default load factor).
+
+| Collection | Internal object per entry | Structural bytes per entry (approx.) | Notes |
+|---|---|---|---|
+| `ArrayList<E>` | none (slot in `Object[]`) | 4 - 6 | Up to 50% slack after growth; `trimToSize()` removes it |
+| `ArrayDeque<E>` | none (slot in `Object[]`) | 4 - 8 | Circular array with spare capacity |
+| `LinkedList<E>` | `Node` (item, next, prev) = 24 bytes | 24 | Plus no locality (Chapter 16) |
+| `HashMap<K,V>` | `Node` (hash, key, value, next) = 32 bytes | 37 - 43 | Table slot 4 bytes / load factor, rounded to power of two |
+| `HashSet<E>` | same `HashMap.Node` | 37 - 43 | Value is a shared `PRESENT` object |
+| `LinkedHashMap<K,V>` | `Entry` (+ before, after) = 40 bytes | 45 - 51 | Extra 8 bytes for the doubly linked list |
+| `TreeMap<K,V>` | `Entry` (key, value, left, right, parent, color) = 40 bytes | 40 | No table, but O(log n) pointer chasing |
+| `ConcurrentHashMap<K,V>` | `Node` = 32 bytes | 37 - 43 | Plus counter cells under contention |
+| Treeified `HashMap` bin | `TreeNode` = ~56 bytes | ~60 | Only in colliding bins |
+| `EnumMap<K,V>` | none | 4 per enum constant | Array indexed by ordinal |
+| `EnumSet<E>` (<= 64 constants) | none | 1 bit | Single `long` bitmask |
+| fastutil `Int2IntOpenHashMap` | none | ~11 - 21 | Two `int[]` arrays, open addressing |
+
+### Worked Example: 10 Million `Long -> Long` Entries
+
+```
+java.util.HashMap<Long, Long>
+  HashMap.Node                      32 bytes
+  Long key                          24 bytes
+  Long value                        24 bytes
+  table slot (2^24 slots / 10M)     ~6.7 bytes
+  ----------------------------------------------
+  Total per entry                   ~87 bytes   -> ~870 MB for 10M entries
+
+fastutil Long2LongOpenHashMap (expected 10M, load factor 0.75)
+  key long[2^24] + value long[2^24] = 2 x 134 MB = ~268 MB
+  ----------------------------------------------
+  Total per entry                   ~27 bytes   -> ~3x smaller, zero per-entry objects
+```
+
+### Worked Example: Strings as Keys
+
+Since Java 9 (compact strings), a Latin-1 `String` is a `String` object plus a `byte[]`:
+
+```
+String object: 12 header + 4 value ref + 4 hash + 1 coder + 1 hashIsZero = 22 -> 24 bytes
+byte[] for 10 ASCII chars: 16 header + 10 data = 26 -> 32 bytes
+                                                 ---------
+A 10-character SKU string                        ~56 bytes
+
+HashMap<String, ProductDTO> entry with 10-char key:
+  Node 32 + table ~6 + String 56 = ~94 bytes BEFORE counting the ProductDTO
+```
+
+> **Production Insight:** For maps with millions of short string keys, the keys often cost more than the map structure. Options: intern-like canonicalization of repeated keys (only for low-cardinality values), converting numeric-looking IDs to `long` and using a primitive map, or encoding composite keys into a single `long`.
+
+## 15.5 Measuring Instead of Guessing: JOL and Heap Histograms
+
+### JOL (Java Object Layout)
+
+```xml
+<dependency>
+    <groupId>org.openjdk.jol</groupId>
+    <artifactId>jol-core</artifactId>
+    <version>0.17</version>
+    <scope>test</scope>
+</dependency>
+```
+
+```java
+import org.openjdk.jol.info.ClassLayout;
+import org.openjdk.jol.info.GraphLayout;
+import org.openjdk.jol.vm.VM;
+
+public class FootprintProbe {
+    public static void main(String[] args) {
+        System.out.println(VM.current().details());   // header size, oop mode, alignment
+
+        // Shallow layout of a single class
+        System.out.println(ClassLayout.parseClass(Class.forName("java.util.HashMap$Node"))
+                                      .toPrintable());
+
+        // Deep (retained) footprint of a populated structure
+        Map<Long, Long> map = new HashMap<>();
+        for (long i = 0; i < 100_000; i++) map.put(i, i);
+        GraphLayout graph = GraphLayout.parseInstance(map);
+        System.out.println(graph.toFootprint());       // per-class counts and sizes
+        System.out.printf("bytes/entry = %.1f%n", (double) graph.totalSize() / map.size());
+    }
+}
+```
+
+Typical `toFootprint()` output (illustrative, will vary by JDK):
+
+```
+java.util.HashMap@...d footprint:
+     COUNT       AVG       SUM   DESCRIPTION
+         1   1048592   1048592   [Ljava.util.HashMap$Node;
+    199872        24   4796928   java.lang.Long
+    100000        32   3200000   java.util.HashMap$Node
+         1        48        48   java.util.HashMap
+    299874             9045568   (total)
+```
+
+Note that only ~199,872 `Long` objects exist for 200,000 boxed values: the values 0..127 come from the `Long` cache and are shared between key and value.
+
+> **Architect's Note:** On recent JDKs, JOL may print warnings about attaching to itself or about field offsets. Run it in a unit test or a small scratch module, not in production. It is a design-time tool; the production equivalents are heap histograms and heap dumps.
+
+### Heap Histograms in Production
+
+```bash
+# Live-object histogram (triggers a full GC -- use carefully on large heaps)
+jcmd <pid> GC.class_histogram | head -30
+
+#  num     #instances         #bytes  class name
+#    1:      42000000     1344000000  java.util.HashMap$Node
+#    2:      41000000      984000000  java.lang.Long
+#    3:             1      268435472  [Ljava.util.HashMap$Node;
+```
+
+**Reading it like an architect:** if `HashMap$Node`, `Long`, `Integer` or `String` dominate the top of the histogram, you have a **data-structure problem**, not a "need more heap" problem.
+
+## 15.6 Capacity Planning and Presizing Math
+
+### HashMap / HashSet / LinkedHashMap Rules
+
+```
+table length   = smallest power of two >= requested capacity (tableSizeFor)
+threshold      = table length x loadFactor (default 0.75)
+resize trigger = when size exceeds threshold, table doubles and every entry is re-bucketed
+allocation     = table allocated lazily on first put (constructor only records the size)
+```
+
+| Code | Table length | Threshold | Holds 1,000 entries without resize? |
+|---|---|---|---|
+| `new HashMap<>()` | 16 -> grows | 12 -> grows | No: 7 resizes (16 to 2048) |
+| `new HashMap<>(1000)` | 1024 | 768 | No: resizes at entry 769 |
+| `new HashMap<>(1334)` | 2048 | 1536 | Yes |
+| `HashMap.newHashMap(1000)` (Java 19+) | 2048 | 1536 | Yes -- computes ceil(1000 / 0.75) for you |
+| `HashSet.newHashSet(1000)` / `LinkedHashMap.newLinkedHashMap(1000)` (Java 19+) | 2048 | 1536 | Yes |
+
+Number of resizes when growing from the default to N entries: about log2(N / 12). For 1 million entries that is ~17 full rehashes, each touching every entry inserted so far.
+
+### ArrayList Rules
+
+```
+new ArrayList<>()      -> shares an empty array; first add allocates 10 slots
+growth                 -> newCapacity = old + old/2 (1.5x)
+new ArrayList<>(n)     -> allocates n slots EAGERLY (unlike HashMap)
+resizes 10 -> 1,000,000 elements: ~29 grow operations, ~2M element copies in total
+```
+
+### The Opposite Mistake: Over-Presizing
+
+```java
+// ANTI-PATTERN: "presize generously" in a hot path
+public List<ErrorDTO> validate(Request req) {
+    List<ErrorDTO> errors = new ArrayList<>(10_000); // 40 KB allocated EVERY request
+    ...                                               // usually 0-3 errors
+    return errors;
+}
+// At 5,000 requests/s that is ~200 MB/s of pure garbage.
+```
+
+| Situation | Presize? |
+|---|---|
+| Size known exactly (converting a list of entities to DTOs) | Yes, exact size |
+| Size estimable (rows from a query with LIMIT 500) | Yes, the estimate |
+| Usually tiny, occasionally huge | No -- use default, or `List.of()` for the empty case |
+| Long-lived map loaded once at startup with N entries | Yes, `HashMap.newHashMap(N)`, then consider `Map.copyOf` |
+
+### Capacity Planning Worksheet
+
+```
+Example: in-process product catalog cache
+
+  Entries (N)                      : 2,000,000 products
+  Key                              : String SKU, 12 chars          ~56 bytes
+  Map structure (HashMap)          : Node + table slot              ~38 bytes
+  Value (ProductDTO retained size) : measured with JOL / MAT       ~420 bytes
+  ---------------------------------------------------------------------------
+  Per entry                                                         ~514 bytes
+  Live data                        : 2M x 514                       ~1.0 GB
+
+  Headroom rule of thumb           : keep live data around 30-50% of max heap
+  Suggested heap                   : ~2.5 - 3 GB for this cache alone
+  Container                        : heap is typically ~60-75% of container memory
+                                     (MaxRAMPercentage), plus metaspace, threads,
+                                     direct buffers, code cache
+```
+
+> **Architect's Note:** Always do this arithmetic in the design review. If the number comes out above a few hundred MB per pod, ask: can it be bounded (Chapter 20), sharded, moved to Redis, stored off-heap, or represented with primitive collections (Chapter 22)? A 1 GB per-pod cache multiplied by 40 pods is 40 GB of RAM you are paying for.
+
+---
+
+# Chapter 16: Collections, Garbage Collection, and CPU Caches
+
+> **Goal:** Understand the second-order costs of collections: what large and long-lived collections do to the garbage collector, and why memory layout often matters more than Big-O.
+
+## 16.1 How Collections Interact with Generational GC
+
+```
+Young generation (Eden + Survivors)       Old generation
++----------------------------------+      +-------------------------------------+
+| short-lived: request DTO lists,  |      | long-lived: caches, registries,     |
+| stream intermediates, temp maps  |      | reference data maps, session maps   |
++----------------------------------+      +-------------------------------------+
+         cheap to collect                     expensive to mark, compact, scan
+```
+
+| Collection lifetime | GC behaviour | Design implication |
+|---|---|---|
+| Request-scoped (dies young) | Almost free; young GC only copies survivors | Allocation rate matters, not size |
+| Long-lived, rarely mutated | Promoted once, then mostly idle | Ideal for caches and reference data |
+| Long-lived, constantly mutated | Every put of a young object into an old map creates an old-to-young reference that GC must track (card table / remembered sets) | Hidden young-GC cost proportional to mutation rate |
+| Huge single arrays | May be "humongous" in G1 (Section 16.2) | Presize, chunk, or tune region size |
+
+### The Snapshot-Swap Pattern for Reference Data
+Instead of mutating a long-lived map in place, build a new immutable map and swap the reference. Readers never lock, and the old map becomes garbage in one piece.
+
+```java
+@Component
+public class CurrencyRateRegistry {
+
+    private volatile Map<String, BigDecimal> rates = Map.of();
+
+    @Scheduled(fixedDelay = 60_000)
+    public void refresh() {
+        List<RateRow> rows = rateClient.fetchAll();
+        Map<String, BigDecimal> next = HashMap.newHashMap(rows.size());
+        for (RateRow r : rows) next.put(r.currency(), r.rate());
+        rates = Map.copyOf(next);          // immutable, safely published via volatile
+    }
+
+    public BigDecimal rate(String currency) {
+        BigDecimal r = rates.get(currency);   // single volatile read, no lock
+        if (r == null) throw new UnknownCurrencyException(currency);
+        return r;
+    }
+}
+```
+
+> **Production Insight:** This pattern removes locking, removes partial-update visibility bugs, and gives the GC one large dead object graph instead of a steady trickle of old-to-young references. It costs 2x memory during the swap -- include that in capacity planning.
+
+## 16.2 Humongous Objects in G1
+
+### What
+G1 divides the heap into equal regions (1 MB to 32 MB by default ergonomics, chosen as roughly heap / 2048, power of two). Any single object of **half a region or more** is **humongous**: it is allocated directly in contiguous old-generation regions.
+
+| Max heap | Default region size (approx.) | Humongous threshold | `Object[]` slots that become humongous (4-byte refs) |
+|---|---|---|---|
+| 2 GB | 1 MB | 512 KB | ~131,000 |
+| 4 GB | 2 MB | 1 MB | ~262,000 |
+| 8 GB | 4 MB | 2 MB | ~524,000 |
+| 16 GB | 8 MB | 4 MB | ~1,048,000 |
+| 32 GB+ | 16-32 MB | 8-16 MB | millions |
+
+### Why It Hurts Collections
+- An `ArrayList` growing to 1 million elements reallocates its backing array at each 1.5x step. Every large intermediate array can be humongous, and each becomes garbage after the next grow.
+- A `HashMap` table of 2^18 or more slots (reached at roughly 98,000 entries) is a single humongous array, and **every resize** allocates a new one twice as large.
+- Humongous allocations can trigger concurrent cycles early (GC cause `G1 Humongous Allocation`), fragment the heap and, in the worst case, lead to evacuation failures and full GCs.
+- Reclaiming humongous objects depends on JDK version and object type (eager reclaim historically focused on primitive arrays); do not assume they die as cheaply as young objects.
+
+### Diagnosis
+
+```bash
+# GC logging (JDK 9+ unified logging)
+-Xlog:gc*:file=/var/log/app/gc.log:time,uptime,level,tags:filecount=10,filesize=50m
+
+# Look for lines such as:
+#   Pause Young (Concurrent Start) (G1 Humongous Allocation)
+#   Humongous regions: 120->118
+```
+
+### Mitigations (in order of preference)
+1. **Do not materialize huge collections** -- stream or page (Chapter 19).
+2. **Presize** so the array is allocated once at the final size, not 20 times on the way up.
+3. **Chunk**: a `List<List<T>>` of 10,000-element chunks keeps every array small.
+4. **Primitive arrays** for numeric data (`long[]` reclaims more easily and is 3-5x smaller).
+5. **Tune** `-XX:G1HeapRegionSize` (power of two) so typical large arrays fall below half a region -- a last resort that affects the entire heap.
+
+## 16.3 Shallow Heap vs Retained Heap
+
+Heap analyzers (Eclipse MAT, VisualVM, IntelliJ profiler) report two sizes:
+
+```
+                 HashMap (shallow 48 bytes, retained 1.2 GB)
+                    |
+                 Node[] table (shallow 8 MB)
+                 /     |      \
+            Node     Node     Node  ...  (32 bytes each)
+             |  \
+           key   value -> ProductDTO -> List<Variant> -> ...
+```
+
+- **Shallow heap:** the object itself (the `HashMap` instance is only ~48 bytes).
+- **Retained heap:** everything that would be freed if this object became unreachable.
+- **Dominator tree:** object X dominates Y if every path from GC roots to Y goes through X. MAT's dominator tree sorted by retained size is the fastest way to find "the one map that holds 70% of the heap".
+
+> **Architect's Note:** In a heap-dump review, start from the dominator tree, find the largest collection, then use "Path to GC Roots (exclude weak/soft references)" to see **who keeps it alive** -- usually a static field, a Spring singleton, a `ThreadLocal`, or an executor queue.
+
+## 16.4 Collections as Memory Leaks
+
+Java has no dangling pointers, so a "leak" means **reachable but useless** objects. Nearly all of them live in collections:
+
+| Leak pattern | Typical code | Fix |
+|---|---|---|
+| Unbounded cache | `static Map<String, Result> CACHE = new ConcurrentHashMap<>()` | Bounded cache with eviction (Caffeine) |
+| Listener / callback registry | `listeners.add(this)` without remove | Explicit unregister, lifecycle hooks, weak listeners |
+| `ThreadLocal` holding collections in pooled threads | `ThreadLocal<Map<...>>` never `remove()`d | `try { ... } finally { tl.remove(); }` |
+| Unbounded executor queue | `Executors.newFixedThreadPool(n)` under overload | Bounded `ArrayBlockingQueue` + rejection policy |
+| Keys from user input | Map keyed by URL, query string, header value | Normalize keys, bound cardinality |
+| Metrics with high-cardinality tags | `Tags.of("userId", id)` | Never tag with unbounded values |
+| `WeakHashMap` whose values reference keys | value holds the key -> never collected | Do not reference the key from the value |
+| Class/ClassLoader keys in app servers | static map keyed by `Class<?>` across redeploys | `ClassValue`, weak keys, clear on undeploy |
+
+## 16.5 CPU Caches: The Real Reason ArrayList Beats LinkedList
+
+### Latency Ladder (approximate, modern x86 server)
+
+| Access | Latency | Relative |
+|---|---|---|
+| L1 cache hit | ~1 ns | 1x |
+| L2 cache hit | ~3-5 ns | ~4x |
+| L3 cache hit | ~10-20 ns | ~15x |
+| Main memory (DRAM) | ~60-100 ns | ~80x |
+
+A cache line is typically **64 bytes**. Hardware prefetchers detect sequential access and fetch the next lines before you ask.
+
+```
+int[] / ArrayList backing array (references are contiguous):
+  [r0 r1 r2 ... r15] [r16 ... r31] ...      one cache line = 16 compressed references
+   ^ sequential -> prefetcher streams memory ahead of the loop
+
+LinkedList:
+  Node@0x1000 -> Node@0x8F40 -> Node@0x2A10 -> Node@0x77C0 ...
+   ^ every next pointer is a dependent load: the CPU cannot fetch node k+1
+     until node k arrives from memory  ("pointer chasing")
+```
+
+### Consequences You Can Use in Design Reviews
+1. **`ArrayList.add(index, e)` in the middle is O(n) but fast**: `System.arraycopy` moves contiguous memory at many GB/s. Shifting 10,000 references (~40 KB) takes on the order of a few microseconds.
+2. **`LinkedList` insertion is O(1) only once you are at the node** -- and getting there is an O(n) walk of cache misses. In practice ArrayList wins for nearly all list sizes and access patterns.
+3. **`ArrayList<Integer>` is also pointer chasing.** The array of references is contiguous but each `Integer` is elsewhere. For numeric hot loops, `int[]` or a primitive collection can be several times faster.
+4. **HashMap iteration cost is proportional to capacity + size**, not size alone. A map presized for 1 million entries that holds 50 entries still scans a 1M-slot table on every iteration.
+5. **`HashMap.clear()` is O(capacity)** -- it nulls every slot. Reusing a huge map across requests with `clear()` can be slower than allocating a fresh small one.
+6. **TreeMap is pointer chasing too** (~log2(n) dependent loads per lookup). For read-mostly sorted data, a sorted array + `Arrays.binarySearch` is far more cache-friendly.
+
+> **Architect's Note:** Big-O tells you how cost **scales**; memory layout tells you the **constant factor**, which can be 10-100x. When two structures have the same complexity, prefer the one with contiguous memory and fewer objects.
+
+---
+
+# Chapter 17: Hashing in Production and Hash Flooding Defense
+
+> **Goal:** Treat `hashCode()` as a performance-critical and security-relevant function, not boilerplate.
+
+## 17.1 What a Production-Grade hashCode Looks Like
+
+| Property | Why it matters | Violation example |
+|---|---|---|
+| Consistent with `equals` | Otherwise lookups miss | Overriding only `equals` |
+| Stable while in a collection | Otherwise "phantom" entries | Hash over mutable fields |
+| Well distributed | Otherwise long chains / trees | `return x ^ y;` for points |
+| Cheap | Called on every put/get | Hashing a large nested list each call |
+| Value-based for value types | Otherwise equal values miss | Default `Object.hashCode()` on a DTO used as a key |
+
+### Distribution Failures That Pass Code Review
+
+```java
+// 1. XOR of correlated fields: every point on the diagonal hashes to 0
+record Point(int x, int y) {
+    @Override public int hashCode() { return x ^ y; }   // (1,1),(2,2),(3,3) -> 0
+}
+
+// 2. Low-entropy field only: millions of orders, 5 statuses -> 5 distinct hashes
+@Override public int hashCode() { return status.hashCode(); }
+
+// 3. Long.hashCode folds high and low halves: (int)(v ^ (v >>> 32))
+//    Keys built as (tenantId << 32 | tenantId) all hash to 0.
+long key = ((long) tenantId << 32) | tenantId;
+
+// 4. Values that are always multiples of 1000 (seconds stored as millis) have
+//    constant low bits. HashMap mixes high bits into low bits (h ^ h >>> 16),
+//    which helps, but hand-written tables using (h & mask) directly suffer.
+```
+
+### Good Defaults
+
+```java
+// Java 16+ records generate equals/hashCode from all components
+public record OrderLineKey(long orderId, int lineNo) { }
+
+// Hand-written, allocation-free composite hash for hot paths
+@Override
+public int hashCode() {
+    int h = Long.hashCode(orderId);
+    h = 31 * h + lineNo;
+    return h;
+}
+
+// Objects.hash(a, b, c) is fine for most code, but it allocates a varargs
+// array and boxes primitives; escape analysis often removes this, but not always.
+```
+
+> **Architect's Note:** For immutable keys that are hashed millions of times (for example, complex composite keys in a pricing engine), compute the hash once in the constructor and store it in a final field -- exactly what `String` does with its cached `hash`.
+
+## 17.2 Equality Traps That Corrupt Collections
+
+| Type | Trap | Safe approach |
+|---|---|---|
+| `BigDecimal` | `new BigDecimal("1.0").equals(new BigDecimal("1.00"))` is false (scale differs) but `compareTo` is 0. `HashSet` keeps both, `TreeSet` keeps one | Normalize with `stripTrailingZeros()` or a fixed `setScale`, or key by minor units (`long` cents) |
+| `Double` / `Float` | `Double.equals` treats `NaN` as equal to itself and `0.0` as different from `-0.0` -- the opposite of `==` | Avoid floating-point keys; use scaled `long` |
+| Arrays | `int[]` / `byte[]` use identity equals and hashCode | Wrap in a class using `Arrays.equals`/`Arrays.hashCode`, or use `List` |
+| Case-insensitive strings | `"ID"` and `"id"` are different keys | Normalize with `toLowerCase(Locale.ROOT)` or use `new TreeMap<>(String.CASE_INSENSITIVE_ORDER)` |
+| Locale-sensitive normalization | `"TITLE".toLowerCase()` under a Turkish default locale produces a dotless i | Always pass `Locale.ROOT` when normalizing keys |
+| JPA entities | Generated id is null before persist | See Section 19.3 |
+| `java.net.URL` | `equals`/`hashCode` may perform DNS resolution (blocking, network-dependent) | Use `java.net.URI` as keys |
+
+## 17.3 Hash Flooding (Algorithmic Complexity DoS)
+
+### What
+An attacker sends input whose keys all collide, turning O(1) hash operations into O(n), so inserting n keys costs O(n^2) CPU. A request of a few hundred kilobytes can occupy a CPU core for seconds.
+
+### Why It Is Easy Against `String`
+`String.hashCode()` is deterministic and documented: `s[0]*31^(n-1) + ... + s[n-1]`. `"Aa"` and `"BB"` both hash to 2112, so any concatenation of k such blocks yields 2^k distinct colliding strings:
+
+```
+"AaAa", "AaBB", "BBAa", "BBBB"                     -> same hash
+16 blocks -> 65,536 distinct keys with the SAME hashCode
+```
+
+### Where Attacker-Controlled Keys Enter Maps
+
+```
+HTTP request
+  +--> query/form parameters   -> servlet container parameter map
+  +--> headers / cookies       -> header maps
+  +--> JSON body               -> Map<String, Object> or JsonNode object fields
+  +--> multipart field names
+  +--> your own code: groupingBy(userSuppliedField), HashSet of user tags, ...
+```
+
+### What Java 8 Treeification Does and Does Not Fix
+
+| Key type | Colliding bin behaviour (table >= 64 slots) | Worst-case lookup |
+|---|---|---|
+| `Comparable` keys of the same class (e.g. `String`) | Red-black tree ordered by hash, then `compareTo` | O(log n) |
+| Non-comparable keys with equal hashes | Tree cannot order them; lookups may have to search both subtrees | Can degrade towards O(n) |
+| Small table (< 64 slots) | Resizes instead of treeifying | O(n) until resized |
+
+Treeification turns a catastrophe into a slowdown: building trees and comparing long colliding strings still burns CPU. It is a **safety net**, not a defense.
+
+### Defense in Depth
+
+```java
+// 1. Limit parameter count and form size at the container edge (embedded Tomcat)
+@Bean
+WebServerFactoryCustomizer<TomcatServletWebServerFactory> tomcatLimits() {
+    return factory -> factory.addConnectorCustomizers(connector -> {
+        connector.setMaxParameterCount(1_000);     // check your Tomcat version's default
+        connector.setMaxPostSize(2 * 1024 * 1024); // 2 MB form posts
+    });
+}
+
+// 2. Bound JSON input (Jackson 2.15+)
+@Bean
+Jackson2ObjectMapperBuilderCustomizer jsonLimits() {
+    return builder -> builder.postConfigurer(mapper ->
+        mapper.getFactory().setStreamReadConstraints(
+            StreamReadConstraints.builder()
+                .maxNestingDepth(64)
+                .maxStringLength(1_000_000)
+                .build()));
+}
+
+// 3. Bind to typed DTOs, not Map<String, Object>.
+//    A DTO with fixed fields never builds a map keyed by attacker strings.
+public record CreateOrderRequest(@NotBlank String customerId,
+                                 @Size(max = 200) List<@Valid LineRequest> lines) { }
+
+// 4. For internal maps keyed by untrusted strings at very high volume, derive keys
+//    with a secret-seeded hash such as SipHash (Guava: Hashing.sipHash24(k0, k1)),
+//    so collisions cannot be precomputed offline.
+```
+
+> **Production Insight:** Most hash-flooding incidents look like "CPU at 100%, latency up, no errors, request rate normal". A profiler (JFR or async-profiler) shows time in `String.equals`, `HashMap.putVal` or `HashMap$TreeNode.find`. Whenever CPU rises without a matching rise in request rate, inspect payload shapes and sizes.
+
+## 17.4 Detecting Bad Hashing in a Running System
+
+```bash
+# TreeNodes exist only in bins with 8+ collisions on a table of 64+ slots.
+# Many of them in a histogram means a weak hashCode (or an attacker) is colliding keys.
+jcmd <pid> GC.class_histogram | grep -E 'HashMap\$TreeNode|ConcurrentHashMap\$TreeNode'
+```
+
+| Signal | Interpretation |
+|---|---|
+| A handful of `TreeNode`s | Normal randomness in very large maps |
+| Thousands of `TreeNode`s, steady | Poor `hashCode` on some key type -- find the owning map via heap dump |
+| `TreeNode` count rising with traffic | Possible hash flooding from request data |
+| Profiler hot in `equals` of your key class | Long chains: many keys share a hash |
+
+---
+
+# Chapter 18: Immutability, Defensive Copying, and Sequenced Collections
+
+> **Goal:** Use immutability as an architectural tool for correctness and thread-safety, know the exact semantics of each "unmodifiable" API, and adopt Java 21 sequenced collections correctly.
+
+## 18.1 The Unmodifiable Spectrum
+
+| API | Copy or view? | Nulls allowed? | Reflects later changes to source? | Notes |
+|---|---|---|---|---|
+| `Collections.unmodifiableList(list)` | View | Yes | **Yes** | Read-only window; the owner can still mutate |
+| `List.copyOf(coll)` (Java 10) | Copy | No (NPE) | No | May return the argument itself if it is already an immutable list |
+| `List.of(...)` (Java 9) | New | No (NPE) | n/a | Even `contains(null)` throws NPE |
+| `Stream.toList()` (Java 16) | New | **Yes** | n/a | Unmodifiable |
+| `Collectors.toList()` | New | Yes | n/a | Currently an `ArrayList`; mutability is NOT guaranteed by the spec |
+| `Collectors.toUnmodifiableList()` (Java 10) | New | No (NPE) | n/a | |
+| `Arrays.asList(array)` | View of the array | Yes | **Yes** (write-through) | Fixed size: `set` works, `add`/`remove` throw |
+| Guava `ImmutableList.copyOf` | Copy | No | No | The type in the signature documents immutability |
+
+```java
+List<String> source = new ArrayList<>(List.of("a", "b"));
+
+List<String> view = Collections.unmodifiableList(source);
+List<String> copy = List.copyOf(source);
+
+source.add("c");
+System.out.println(view); // [a, b, c]  -- the view sees the change
+System.out.println(copy); // [a, b]     -- a true snapshot
+```
+
+### Set.of and Map.of Iteration Order Is Deliberately Randomized
+
+`Set.of` / `Map.of` (and their `copyOf` variants) iterate in an order that is **salted per JVM run**. Code that accidentally depends on that order passes locally and fails in CI or production.
+
+```java
+Set<String> roles = Set.of("ADMIN", "USER", "AUDITOR");
+String header = String.join(",", roles);  // order differs between JVM runs!
+
+// Deterministic alternatives
+List<String> ordered = List.of("ADMIN", "USER", "AUDITOR");
+SortedSet<String> sorted = new TreeSet<>(roles);
+```
+
+> **Production Insight:** Randomized order breaks snapshot tests, HTTP ETags computed over serialized JSON, cache keys built by joining set elements, and digital signatures over payloads. If output must be stable, use a `List`, a `LinkedHashSet`, or sort explicitly.
+
+## 18.2 Defensive Copying at API Boundaries
+
+### Why
+Any collection that crosses an ownership boundary (public API, module boundary, event, cache entry, record) can be mutated by the other side later -- possibly from another thread. Defensive copies make an object's state **owned** and **thread-safe by construction**.
+
+### Records and Value Objects
+
+```java
+public record OrderPlacedEvent(String orderId,
+                               List<LineItem> items,
+                               Map<String, String> attributes) {
+    public OrderPlacedEvent {
+        Objects.requireNonNull(orderId, "orderId");
+        items = List.copyOf(items);            // rejects nulls, takes a snapshot
+        attributes = Map.copyOf(attributes);   // cheap if already immutable
+    }
+}
+```
+
+### Aggregates and Entities: Encapsulate, Do Not Expose
+
+```java
+public class ShoppingCart {
+    private final List<CartLine> lines = new ArrayList<>();
+
+    public List<CartLine> getLines() {
+        return Collections.unmodifiableList(lines);   // read-only view, zero copy
+    }
+
+    public void addLine(CartLine line) {               // invariants enforced here
+        if (lines.size() >= 100) throw new CartFullException();
+        lines.add(line);
+    }
+}
+```
+
+| Boundary | Recommended technique | Cost |
+|---|---|---|
+| Record / value object constructor | `List.copyOf` / `Map.copyOf` | One copy at creation |
+| Aggregate getter (owner keeps mutating) | `Collections.unmodifiableList` view | Zero copy, but caller sees future changes |
+| Data shared across threads | Immutable copy + `final`/`volatile` reference | One copy per change |
+| Hot path with trusted internal callers | Document ownership, skip the copy | None -- but requires discipline |
+
+> **Architect's Note:** Immutability of a collection is **shallow**. `List.copyOf(listOfMutableOrders)` still lets callers mutate each `Order`. Deep immutability requires immutable element types (records with immutable fields). This is a strong argument for modelling value objects as records.
+
+## 18.3 Sequenced Collections (Java 21, JEP 431)
+
+### What
+Java 21 adds three interfaces that give every collection with a defined encounter order a uniform API for both ends and a reversed view.
+
+```
+                SequencedCollection<E>
+               /          |            \
+           List<E>     Deque<E>     SequencedSet<E>
+                                     /          \
+                         LinkedHashSet     SortedSet -> NavigableSet
+
+                SequencedMap<K,V>
+                 /             \
+         LinkedHashMap        SortedMap -> NavigableMap
+```
+
+| Interface | Key methods |
+|---|---|
+| `SequencedCollection<E>` | `addFirst`, `addLast`, `getFirst`, `getLast`, `removeFirst`, `removeLast`, `reversed()` |
+| `SequencedSet<E>` | `reversed()` returning a `SequencedSet` |
+| `SequencedMap<K,V>` | `firstEntry`, `lastEntry`, `pollFirstEntry`, `pollLastEntry`, `putFirst`, `putLast`, `reversed`, `sequencedKeySet`, `sequencedValues`, `sequencedEntrySet` |
+
+### Why
+Before Java 21, "get the last element" had a different spelling per type: `list.get(list.size() - 1)`, `deque.getLast()`, `sortedSet.last()`, and for `LinkedHashSet` / `LinkedHashMap` there was no direct way at all (you iterated to the end).
+
+### How
+
+```java
+List<Order> orders = repository.findRecent();
+Order newest = orders.getFirst();          // instead of orders.get(0)
+Order oldest = orders.getLast();           // instead of orders.get(orders.size() - 1)
+
+for (Order o : orders.reversed()) { ... }  // reversed VIEW, no copy
+
+LinkedHashMap<String, Instant> recentLogins = new LinkedHashMap<>();
+recentLogins.putLast("alice", Instant.now());
+Map.Entry<String, Instant> oldestLogin = recentLogins.firstEntry();
+recentLogins.pollFirstEntry();             // remove the oldest
+
+LinkedHashSet<String> tags = new LinkedHashSet<>(List.of("b", "c"));
+tags.addFirst("a");                        // [a, b, c] -- moves to the front if present
+
+SequencedMap<String, Instant> readOnly = Collections.unmodifiableSequencedMap(recentLogins);
+```
+
+### Semantics and Caveats
+
+| Situation | Behaviour |
+|---|---|
+| `getFirst()` / `getLast()` on an empty collection | `NoSuchElementException` (not `null`) |
+| `addFirst` on `ArrayList` | Works, but O(n) -- shifts all elements |
+| `putFirst` / `addFirst` on `TreeMap` / `TreeSet` | `UnsupportedOperationException` -- position is defined by the comparator |
+| `List.of(...).getFirst()` | Works; mutators throw `UnsupportedOperationException` |
+| `reversed()` | Live view; writes through where the source supports it |
+| `HashSet` / `HashMap` | Not sequenced -- no defined order |
+
+> **Architect's Note:** Upgrading to Java 21 can surface **compatibility issues**: custom classes that implement both `List` and `Deque` may need to override `reversed()` to resolve the conflicting return types, and code in other JVM languages (notably Kotlin) that called library extension functions named `getFirst()`/`removeFirst()` may now bind to the new JDK methods and then fail with `NoSuchMethodError` when run on an older JDK. Compile and test against the runtime you deploy.
+
+---
+
+# Chapter 19: Collections Across Architecture Layers (JPA, JSON, Pagination)
+
+> **Goal:** Choose and shape collections per layer, avoid the Hibernate collection traps that cause duplicate rows, lost updates and OOMs, and stop loading unbounded result sets into memory.
+
+## 19.1 Collections Per Layer
+
+```
++------------------+   immutable List<Dto>, Page/Slice/Window, never entities,
+|  Web / API       |   deterministic order, bounded size
++--------+---------+
+         |
++--------v---------+   domain collections encapsulated in aggregates,
+|  Service/Domain  |   invariants enforced by methods, records for values
++--------+---------+
+         |
++--------v---------+   Hibernate-managed PersistentBag / PersistentSet /
+|  Persistence     |   PersistentList -- lazy, session-bound, equality-sensitive
++--------+---------+
+         |
++--------v---------+   streams, cursors, batches -- never "load all"
+|  Database / IO   |
++------------------+
+```
+
+| Layer | Do | Do not |
+|---|---|---|
+| API (controller) | Return `List<Dto>` built with `Stream.toList()`; paginate; cap page size | Return entities, return unbounded lists, expose a `Set` with unstable order |
+| Service | Accept `Collection`/`List` interfaces; return immutable results | Leak mutable internal state; return `null` instead of an empty collection |
+| Domain | Encapsulate collections; mutate through behaviour methods | Public setters for collections |
+| Persistence | Map associations deliberately (`Set` vs `List` vs `@OrderColumn`) | Replace managed collection instances; rely on eager fetching |
+| Messaging | Records with `List.copyOf`; bound message size | Serialize huge collections into one message |
+
+## 19.2 Hibernate Collection Semantics
+
+| Java mapping | Hibernate wrapper | Semantics | Watch out for |
+|---|---|---|---|
+| `List<T>` without `@OrderColumn` | `PersistentBag` | Unordered, duplicates allowed | Cannot join-fetch two bags in one query (`MultipleBagFetchException`) |
+| `List<T>` with `@OrderColumn` | `PersistentList` | Indexed, order persisted | Reordering updates the index column of many rows |
+| `Set<T>` | `PersistentSet` | Unique by `equals`/`hashCode` | Needs a correct, stable `equals`/`hashCode` (19.3) |
+| `SortedSet<T>` + `@SortNatural`/`@SortComparator` | `PersistentSortedSet` | In-memory sort | Sorted in Java after loading, not in SQL |
+| `@OrderBy("createdAt DESC")` | bag or set | SQL `ORDER BY` on load | Order is not maintained for elements added later in memory |
+| `@ElementCollection List<T>` (no order column) | `PersistentBag` | Value collection | A change may delete and re-insert ALL rows of the collection |
+
+### Trap 1: Fetching Multiple Bags
+
+```java
+// Throws MultipleBagFetchException: two List (bag) associations fetched together
+@Query("select o from Order o join fetch o.lines join fetch o.payments where o.id = :id")
+Optional<Order> findFull(Long id);
+```
+
+Changing both to `Set` makes the exception go away but produces a **Cartesian product** (lines x payments rows). Production-grade options:
+1. Fetch one collection per query (Hibernate merges them into the same persistence context).
+2. Use `@BatchSize(size = 50)` or `hibernate.default_batch_fetch_size` for lazy collections.
+3. Use DTO projections for read models instead of entity graphs.
+
+### Trap 2: Replacing a Managed Collection
+
+```java
+// WRONG: replaces Hibernate's PersistentBag with a plain ArrayList.
+// With orphanRemoval = true this fails with
+// "A collection with cascade=all-delete-orphan was no longer referenced by the owning entity instance"
+order.setLines(newLines);
+
+// RIGHT: mutate the managed instance (better still: domain methods addLine/removeLine)
+order.getLines().clear();
+order.getLines().addAll(newLines);
+```
+
+### Trap 3: Lazy Collections Outside the Transaction
+`LazyInitializationException` appears when a lazy collection is touched after the session is closed (for example, during JSON serialization in the controller). Enabling `spring.jpa.open-in-view` hides it by keeping a database connection bound for the whole request, which hurts connection-pool capacity under load. Prefer explicit fetch plans (`@EntityGraph`, fetch joins) or DTO projections, and disable `open-in-view` in throughput-sensitive services.
+
+## 19.3 equals and hashCode for JPA Entities
+
+### The Problem
+
+```java
+Order order = new Order();                     // id == null
+OrderLine line = new OrderLine(order, "SKU-1");
+Set<OrderLine> lines = new HashSet<>();
+lines.add(line);                               // hashed while id == null (id-based hashCode)
+
+entityManager.persist(line);                   // id assigned -> hashCode changes
+lines.contains(line);                          // false -- the entry sits in the wrong bucket
+lines.remove(line);                            // false -- orphan is never deleted
+```
+
+Lombok `@Data` or `@EqualsAndHashCode` on entities makes it worse: the generated methods include **all fields**, including lazy collections (triggering queries or `LazyInitializationException`) and bidirectional references (`StackOverflowError` from infinite recursion).
+
+### Production Patterns
+
+| Strategy | equals | hashCode | Trade-off |
+|---|---|---|---|
+| Natural/business key (`@NaturalId`: ISBN, email, SKU) | Compare business key | Hash business key | Best, when an immutable business key exists |
+| Generated id | Same class and non-null equal ids | **Constant per class** | Stable across persist; all instances share one bucket -- fine for association-sized sets, poor for huge sets |
+| Application-assigned UUID at construction | Compare UUID | Hash UUID | Stable and well distributed; costs a UUID column and index |
+
+```java
+@Entity
+public class OrderLine {
+    @Id @GeneratedValue
+    private Long id;
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
+        OrderLine other = (OrderLine) o;
+        return id != null && id.equals(other.getId());   // use the getter: o may be a proxy
+    }
+
+    @Override
+    public int hashCode() {
+        return Hibernate.getClass(this).hashCode();       // constant and proxy-safe
+    }
+}
+```
+
+> **Architect's Note:** Pick one entity equality strategy for the whole codebase, write it into the coding standards, and enforce it with an ArchUnit rule or a review checklist item. Inconsistent entity equality is one of the most common sources of "duplicate child rows" and "orphan not deleted" bugs.
+
+## 19.4 Collections and JSON (Jackson)
+
+| Concern | Behaviour | Recommendation |
+|---|---|---|
+| Interface types on deserialization | `List` -> `ArrayList`, `Set` -> `HashSet`, `Map` -> `LinkedHashMap` | Fine; copy into immutable types in record constructors |
+| Generic type erasure | `readValue(json, List.class)` yields a list of `LinkedHashMap` | Use `new TypeReference<List<OrderDto>>() {}` |
+| Non-String map keys | Serialized via a key serializer (often `toString()`) | Use `String`/enum keys in API contracts, or register key (de)serializers |
+| `null` vs empty collections | `null` fields appear as `null` | Return empty collections; `@JsonSetter(nulls = Nulls.AS_EMPTY)` on input |
+| `HashSet` field order | Unstable across JVMs and versions | Use `List`, `LinkedHashSet`, or sort before serializing |
+| Very large lists | Jackson streams output, but the list is already fully in memory | Stream from the source (19.5) |
+
+```java
+public record CustomerDto(
+        String id,
+        @JsonSetter(nulls = Nulls.AS_EMPTY) List<AddressDto> addresses) {
+
+    public CustomerDto {
+        addresses = addresses == null ? List.of() : List.copyOf(addresses);  // never null, immutable
+    }
+}
+
+List<CustomerDto> customers = mapper.readValue(json, new TypeReference<List<CustomerDto>>() { });
+```
+
+## 19.5 Stop Loading Everything: Pagination and Streaming
+
+### The Anti-Pattern
+
+```java
+@GetMapping("/export")
+public List<OrderDto> export() {
+    return orderRepository.findAll()                       // 1.2M managed entities
+                          .stream().map(mapper::toDto).toList();   // + 1.2M DTOs + JSON buffer
+}
+```
+
+Memory math: each managed entity also has a **loaded-state snapshot** kept for dirty checking, so 1.2M entities of ~1 KB can need 2-3 GB before the first byte is sent.
+
+### Option A: Offset Pagination (simple, degrades with depth)
+
+`Page<T>` issues an extra `count(*)` query; `Slice<T>` does not. `OFFSET 900000` makes the database read and discard 900,000 rows -- cost grows with page depth, and rows inserted concurrently shift between pages.
+
+### Option B: Keyset (Seek) Pagination (stable and fast at any depth)
+
+```java
+public interface OrderRepository extends JpaRepository<Order, Long> {
+    List<Order> findTop500ByIdGreaterThanOrderByIdAsc(Long lastSeenId);
+}
+
+@Transactional(readOnly = true)
+public void processAll(Consumer<List<Order>> sink) {
+    long lastId = 0L;
+    List<Order> batch;
+    do {
+        batch = orderRepository.findTop500ByIdGreaterThanOrderByIdAsc(lastId);
+        if (batch.isEmpty()) break;
+        sink.accept(batch);
+        lastId = batch.getLast().getId();      // Java 21 SequencedCollection
+        entityManager.clear();                 // release the persistence context
+    } while (batch.size() == 500);
+}
+```
+
+Spring Data 3.1+ also offers the `Window<T>` / `ScrollPosition.keyset()` API for the same technique.
+
+### Option C: Database Cursor Streaming
+
+```java
+public interface OrderRepository extends JpaRepository<Order, Long> {
+    @QueryHints(@QueryHint(name = "org.hibernate.fetchSize", value = "500"))
+    @Query("select o from Order o where o.status = :status")
+    Stream<Order> streamByStatus(OrderStatus status);
+}
+
+@Transactional(readOnly = true)
+public void exportCsv(OrderStatus status, Writer out) throws IOException {
+    try (Stream<Order> orders = orderRepository.streamByStatus(status)) {  // MUST be closed
+        Iterator<Order> it = orders.iterator();
+        int n = 0;
+        while (it.hasNext()) {
+            Order o = it.next();
+            out.write(toCsvLine(o));
+            entityManager.detach(o);                // keep the persistence context flat
+            if (++n % 1_000 == 0) out.flush();
+        }
+    }
+}
+```
+
+> **Production Insight:** Cursor streaming is driver-specific. The PostgreSQL driver only honours fetch size inside a transaction (autocommit off); MySQL Connector/J needs `useCursorFetch=true` or its special streaming fetch size. Verify with a heap profile that memory stays flat -- otherwise the driver is silently buffering the entire result set.
+
+### Option D: Streaming the HTTP Response
+
+```java
+@GetMapping(value = "/orders/export", produces = "application/x-ndjson")
+public ResponseEntity<StreamingResponseBody> exportNdjson() {
+    StreamingResponseBody body = out -> transactionTemplate.executeWithoutResult(tx -> {
+        try (Stream<Order> orders = orderRepository.streamByStatus(OrderStatus.CLOSED)) {
+            orders.forEach(o -> writeNdjsonLine(out, mapper.toDto(o)));
+        }
+    });
+    return ResponseEntity.ok(body);
+}
+```
+
+`StreamingResponseBody` runs on a different thread than the controller method, so `@Transactional` on the controller does not cover it -- open the transaction inside the lambda (here with `TransactionTemplate`).
+
+| Approach | Memory | Consistency | Best for |
+|---|---|---|---|
+| `findAll()` into a list | O(n) | Snapshot | Small, bounded tables only |
+| Offset `Page` / `Slice` | O(page) | Rows can shift between pages | UI pagination with shallow depth |
+| Keyset | O(page) | Stable ordering | APIs, infinite scroll, batch jobs |
+| Cursor `Stream<T>` | O(fetch size) | Single transaction snapshot | Exports, ETL, reports |
+| Spring Batch chunking | O(chunk) | Restartable | Long-running, fault-tolerant jobs |
+
+---
+
+# Chapter 20: Caching Design with Collections
+
+> **Goal:** Recognize that every long-lived `Map` is a cache, and design it with explicit answers for bounds, eviction, expiry, concurrency, stampedes and observability.
+
+## 20.1 The Seven Questions for Any In-Process Cache
+
+| # | Question | If you cannot answer it |
+|---|---|---|
+| 1 | What is the **maximum** number of entries (or bytes)? | It is a memory leak waiting for traffic |
+| 2 | What is evicted when full? (LRU, LFU, size-weighted) | Hit rate is accidental |
+| 3 | When does an entry become **stale**? (TTL, refresh, event-driven invalidation) | Users see old data indefinitely |
+| 4 | How many threads read and write it? | Data races or lock contention |
+| 5 | What happens when 500 requests miss the same key at once? | Cache stampede hits the database |
+| 6 | How is it observed? (hit rate, size, evictions, load time) | You cannot tune or alert on it |
+| 7 | Is per-pod staleness acceptable across N replicas? | Inconsistent responses behind the load balancer |
+
+## 20.2 LRU with LinkedHashMap: Correct but Limited
+
+```java
+public final class LruCache<K, V> {
+    private final Map<K, V> map;
+
+    public LruCache(int maxEntries) {
+        // accessOrder = true: get() moves the entry to the tail
+        this.map = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > maxEntries;
+            }
+        };
+    }
+
+    public synchronized V get(K key)             { return map.get(key); }
+    public synchronized void put(K key, V value) { map.put(key, value); }
+    public synchronized int size()               { return map.size(); }
+}
+```
+
+**Why every method is synchronized, including `get`:** in access-order mode, `get()` is a **structural modification** (it relinks the entry to the tail). Concurrent unsynchronized `get()` calls can corrupt the linked list.
+
+| Strength | Limitation |
+|---|---|
+| Zero dependencies, ~15 lines | One global lock: throughput collapses under contention |
+| Exact LRU semantics | No TTL, no refresh, no stats, no async loading |
+| Good for small, low-QPS, single-threaded or per-request caches | LRU is vulnerable to scans: one bulk read evicts the hot set |
+
+## 20.3 Caffeine: The Production Default on the JVM
+
+Caffeine uses a concurrent hash table plus **W-TinyLFU** admission (a frequency sketch decides whether a new entry is worth evicting an existing one). It is scan-resistant, near-lock-free on reads, and supports size, weight, time-based expiry, refresh and statistics.
+
+```java
+@Configuration
+@EnableCaching
+public class CacheConfig {
+
+    @Bean
+    public CacheManager cacheManager() {
+        CaffeineCacheManager manager = new CaffeineCacheManager("products", "prices");
+        manager.setCaffeine(Caffeine.newBuilder()
+                .maximumSize(50_000)                     // bound
+                .expireAfterWrite(Duration.ofMinutes(10)) // staleness bound
+                .recordStats());                          // hit rate, evictions
+        return manager;
+    }
+}
+
+@Service
+public class ProductQueryService {
+    @Cacheable(cacheNames = "products", key = "#sku")
+    public ProductDto findBySku(String sku) {
+        return repository.findBySku(sku).map(mapper::toDto)
+                         .orElseThrow(() -> new ProductNotFoundException(sku));
+    }
+}
+```
+
+Equivalent property-based configuration:
+
+```yaml
+spring:
+  cache:
+    type: caffeine
+    cache-names: products,prices
+    caffeine:
+      spec: maximumSize=50000,expireAfterWrite=10m,recordStats
+```
+
+### Programmatic LoadingCache with Weights and Refresh
+
+```java
+LoadingCache<String, PriceTable> priceTables = Caffeine.newBuilder()
+        .maximumWeight(200L * 1024 * 1024)                       // ~200 MB budget
+        .weigher((String key, PriceTable t) -> t.estimatedBytes()) // size-aware eviction
+        .refreshAfterWrite(Duration.ofMinutes(5))   // serve old value while reloading
+        .expireAfterWrite(Duration.ofMinutes(30))   // hard upper bound on staleness
+        .recordStats()
+        .build(key -> priceClient.load(key));       // one load per key, others wait
+
+CaffeineCacheMetrics.monitor(meterRegistry, priceTables, "priceTables"); // Micrometer
+```
+
+| Setting | Meaning | Use when |
+|---|---|---|
+| `maximumSize(n)` | Bound by entry count | Entries are similar in size |
+| `maximumWeight(w)` + `weigher` | Bound by estimated bytes | Entry sizes vary widely |
+| `expireAfterWrite(d)` | Entry dies d after creation/update | Data has a freshness SLA |
+| `expireAfterAccess(d)` | Entry dies d after last access | Session-like data |
+| `refreshAfterWrite(d)` | Reload asynchronously after d; stale value served meanwhile | Hot keys where latency matters more than perfect freshness |
+| `recordStats()` | Hit/miss/eviction/load counters | Always in production |
+
+### Choosing a Cache
+
+| Option | Bounded | Eviction | Concurrency | Cross-pod consistency | Verdict |
+|---|---|---|---|---|---|
+| `HashMap` field in a singleton | No | None | Unsafe | No | Never for shared state |
+| `ConcurrentHashMap` | No | None | Excellent | No | Only for naturally bounded key sets (enums, config ids) |
+| `LinkedHashMap` LRU (synchronized) | Yes | LRU | Global lock | No | Small/low-QPS use cases |
+| Caffeine | Yes | W-TinyLFU, TTL, refresh | Excellent | No | Default for in-process caching |
+| Redis / distributed cache | Yes (server-side policy) | Configurable | Network-bound | Yes | Shared state across pods, larger data |
+| Caffeine L1 + Redis L2 | Yes | Both | Excellent | Eventually (needs invalidation messages) | High-QPS read paths |
+
+## 20.4 Unbounded Maps: The Most Common Collection Leak
+
+```java
+// LEAK: memoization keyed by request parameters
+private final Map<String, Report> cache = new ConcurrentHashMap<>();
+
+public Report report(String from, String to, String filter) {
+    return cache.computeIfAbsent(from + "|" + to + "|" + filter, k -> build(from, to, filter));
+}
+```
+
+The key space is `dates x dates x filters` -- effectively unbounded. Heap grows slowly for days, then the pod is OOMKilled at peak traffic. **Rule:** a `ConcurrentHashMap` is a cache only if its key set is bounded by design (enum values, configured tenants, a fixed set of currencies). Otherwise use a bounded cache.
+
+Other disguised unbounded maps:
+- Micrometer meters with high-cardinality tags (`userId`, raw URL path) -- the meter registry is a map.
+- `String.intern()` or homemade intern pools fed with user input.
+- Per-user/per-tenant maps never cleaned up when users or tenants are removed.
+- `ThreadLocal<Map<...>>` in thread pools where entries are never cleared.
+
+## 20.5 Cache Stampede and the computeIfAbsent Lock
+
+`ConcurrentHashMap.computeIfAbsent` guarantees the function runs **at most once per key**, which prevents stampedes -- but it does so by holding a lock on the hash bin while the function runs. Slow I/O inside the function blocks every other key that hashes to the same bin.
+
+```java
+// RISKY: a 2-second HTTP call while holding a bin lock
+map.computeIfAbsent(key, k -> remoteClient.fetch(k));
+
+// BETTER: lock is held only to create a future; the slow work runs outside the lock
+private final ConcurrentHashMap<String, CompletableFuture<Rate>> inflight = new ConcurrentHashMap<>();
+
+public CompletableFuture<Rate> rate(String key) {
+    CompletableFuture<Rate> f = inflight.computeIfAbsent(key,
+            k -> CompletableFuture.supplyAsync(() -> remoteClient.fetch(k), ioExecutor));
+    f.whenComplete((v, ex) -> { if (ex != null) inflight.remove(key, f); }); // do not cache failures
+    return f;
+}
+```
+
+Caffeine packages this pattern as `AsyncLoadingCache` (`Caffeine.newBuilder().buildAsync(loader)`), with bounds and expiry added. Prefer it over hand-rolled future maps.
+
+## 20.6 Weak and Soft References Are Not a Caching Strategy
+
+| Tool | What is weak/soft | Pitfall |
+|---|---|---|
+| `WeakHashMap` | Keys (weak) | Values are strong; a value that references its key prevents collection. String literal keys are never collected. Not thread-safe |
+| `SoftReference` values | Values cleared under memory pressure | Clearing happens at GC time, typically when the heap is already stressed; causes GC thrashing and unpredictable hit rates |
+| Caffeine `weakKeys()` | Keys compared by identity (`==`) | Surprising for value-type keys like `String` |
+| Caffeine `softValues()` | Values soft | Caffeine's own docs recommend `maximumSize`/`maximumWeight` instead |
+
+> **Architect's Note:** Let the cache's **own policy** (size, weight, TTL) control memory. Weak references are for *identity-based metadata* (associating data with objects whose lifecycle you do not control), not for caches of values.
+
+---
+
+# Chapter 21: Concurrency-Aware Collection Choices
+
+> **Goal:** Know precisely what each concurrent collection guarantees, which compound operations are atomic, and how collections behave under virtual threads.
+
+## 21.1 Guarantees at a Glance
+
+| Collection | Thread-safe | Blocking | Ordered | Iteration | Nulls | Typical role |
+|---|---|---|---|---|---|---|
+| `ConcurrentHashMap` | Yes | No | No | Weakly consistent | No | Shared maps, counters, registries |
+| `ConcurrentSkipListMap` / `Set` | Yes | No | Sorted | Weakly consistent | No | Concurrent sorted data, time-ordered indexes |
+| `CopyOnWriteArrayList` / `Set` | Yes | No | Insertion | Snapshot | Yes | Rarely changing listener lists |
+| `Collections.synchronizedList/Map` | Yes (per call) | Monitor | Wrapped type | Fail-fast; must lock manually | Wrapped type | Legacy adaptation |
+| `ConcurrentLinkedQueue` / `Deque` | Yes | No | FIFO | Weakly consistent | No | Non-blocking hand-off |
+| `ArrayBlockingQueue` | Yes | Yes | FIFO | Weakly consistent | No | Bounded producer-consumer, backpressure |
+| `LinkedBlockingQueue` | Yes | Yes | FIFO | Weakly consistent | No | Optionally bounded; unbounded by default |
+| `PriorityBlockingQueue` | Yes | Take only | Priority | Not ordered | No | Unbounded priority work queue |
+| `DelayQueue` | Yes | Yes | By delay | Not ordered | No | Scheduled retries, timeouts |
+| `LinkedTransferQueue` | Yes | Optional | FIFO | Weakly consistent | No | Direct hand-off with fallback buffering |
+
+## 21.2 What ConcurrentHashMap Makes Atomic -- and What It Does Not
+
+| Operation | Atomic? |
+|---|---|
+| `get`, `put`, `remove(key)` | Yes, individually |
+| `putIfAbsent`, `remove(key, value)`, `replace(key, old, new)` | Yes |
+| `compute`, `computeIfAbsent`, `computeIfPresent`, `merge` | Yes, **per key** (function runs under the bin lock) |
+| `if (!map.containsKey(k)) map.put(k, v)` | **No** -- check-then-act race |
+| Read key A, then write key B based on it | **No** -- no multi-key transactions |
+| `size()`, `isEmpty()` | Estimates under concurrent updates |
+| Iteration, `forEach`, `toString()` | Weakly consistent: may or may not reflect concurrent updates; never throws CME |
+
+```java
+// WRONG: compound value mutation outside the atomic section
+List<Event> events = map.computeIfAbsent(userId, k -> new ArrayList<>());
+events.add(event);                        // ArrayList mutated concurrently -> data race
+
+// RIGHT: mutate inside compute, or use a thread-safe value
+map.compute(userId, (k, list) -> {
+    List<Event> next = (list == null) ? new ArrayList<>() : list;
+    next.add(event);                      // runs under the bin lock for this key
+    return next;
+});
+// Readers must still not iterate that ArrayList while it is being mutated.
+// For read-heavy cases, store immutable lists and replace them in compute().
+```
+
+Rules for remapping functions:
+1. **Short and side-effect free** -- no I/O, no remote calls, no logging storms.
+2. **Never touch the same map** from inside the function (Section 21.3).
+3. **Never acquire other locks** that other threads might hold while calling into this map.
+
+## 21.3 The Recursive computeIfAbsent Bug
+
+```java
+// Looks elegant. Is broken.
+private final Map<Integer, BigInteger> memo = new ConcurrentHashMap<>();
+
+BigInteger fib(int n) {
+    if (n <= 1) return BigInteger.valueOf(n);
+    return memo.computeIfAbsent(n, k -> fib(k - 1).add(fib(k - 2)));  // modifies memo recursively
+}
+```
+
+| JDK / map | Behaviour |
+|---|---|
+| Java 8 `ConcurrentHashMap` | Can spin forever (livelock at 100% CPU) when the recursive call lands in the same bin |
+| Java 9+ `ConcurrentHashMap` | Often throws `IllegalStateException: Recursive update`; outcome depends on which bins keys land in |
+| Java 9+ `HashMap` | Throws `ConcurrentModificationException` if the function modifies the map |
+| Two threads computing keys that depend on each other | Possible **deadlock** (each holds one bin lock and waits for the other) |
+
+Why it is dangerous in production: whether it fails depends on **hash distribution and table size**, so small test inputs pass and production data fails -- often right after a JDK upgrade or capacity change.
+
+```java
+// FIX: compute outside, then publish atomically
+BigInteger fib(int n) {
+    if (n <= 1) return BigInteger.valueOf(n);
+    BigInteger cached = memo.get(n);
+    if (cached != null) return cached;
+    BigInteger value = fib(n - 1).add(fib(n - 2));   // no lock held here
+    BigInteger raced = memo.putIfAbsent(n, value);
+    return raced != null ? raced : value;
+}
+```
+
+## 21.4 size() vs mappingCount()
+
+```java
+long exact = map.mappingCount();   // long; preferred for large maps
+int legacy = map.size();           // int; capped at Integer.MAX_VALUE
+```
+
+Both are **estimates** while other threads are updating. Never use them to enforce limits:
+
+```java
+// WRONG: two threads both see 999 and both insert -> 1001 entries
+if (sessions.size() < 1000) sessions.put(id, session);
+
+// RIGHT: use a real bound -- a Semaphore, or a bounded cache
+if (permits.tryAcquire()) { sessions.put(id, session); } else { throw new TooManySessionsException(); }
+// ... and permits.release() when a session is removed
+```
+
+## 21.5 CopyOnWrite: Do the Math First
+
+Each write copies the whole array. Cost per write = O(n) time **and** n x 4 bytes of garbage.
+
+| List size | Writes/second | Garbage generated |
+|---|---|---|
+| 20 listeners | 1 | Negligible |
+| 10,000 elements | 10 | ~400 KB/s |
+| 10,000 elements | 1,000 | ~40 MB/s |
+| 100,000 elements | 1,000 | ~400 MB/s plus 100M reference copies/s |
+
+Use `CopyOnWriteArrayList` when: **writes are rare, the list is small, and iteration is frequent** (listeners, interceptors, routing tables). For a concurrent set with frequent writes use `ConcurrentHashMap.newKeySet()`. For frequently updated read-mostly data, use the immutable snapshot swap (Section 16.1).
+
+## 21.6 Bounded Queues Are Backpressure
+
+`Executors.newFixedThreadPool(n)` uses an **unbounded** `LinkedBlockingQueue`. Under overload, tasks pile up in memory until `OutOfMemoryError` -- and latency becomes unbounded long before that.
+
+```java
+@Bean(destroyMethod = "shutdown")
+public ThreadPoolExecutor reportExecutor(MeterRegistry registry) {
+    ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            8, 8,                                   // core = max: fixed size
+            60, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(500),          // BOUNDED: explicit capacity
+            new CustomizableThreadFactory("report-"),
+            new ThreadPoolExecutor.CallerRunsPolicy()); // backpressure to the caller
+    new ExecutorServiceMetrics(executor, "report", Tags.empty()).bindTo(registry); // queue size, active
+    return executor;
+}
+```
+
+| Rejection policy | Effect under overload | When |
+|---|---|---|
+| `AbortPolicy` (default) | Throws `RejectedExecutionException` | Fail fast; map to HTTP 503/429 |
+| `CallerRunsPolicy` | Submitting thread runs the task -- slows producers | Natural backpressure for internal pipelines |
+| `DiscardOldestPolicy` | Drops the oldest queued task | Only if stale work is worthless (e.g. UI refresh) |
+| `DiscardPolicy` | Silently drops | Almost never -- invisible data loss |
+
+| Queue | Locks | Allocation per element | Notes |
+|---|---|---|---|
+| `ArrayBlockingQueue` | One lock | None (preallocated array) | Predictable memory; bounded by construction |
+| `LinkedBlockingQueue` | Two locks (put/take) | One node per element | Higher throughput under contention; default capacity is `Integer.MAX_VALUE` |
+
+## 21.7 Collections and Virtual Threads (Java 21+)
+
+| Concern | Detail | Recommendation |
+|---|---|---|
+| Pinning (JDK 21-23) | Blocking while holding a monitor (`synchronized`) pins the virtual thread to its carrier. `Vector`, `Hashtable`, `synchronizedMap`, and `ConcurrentHashMap` bin locks all use `synchronized` | Keep critical sections short and never do I/O inside `compute*`; JDK 24 (JEP 491) removes most pinning |
+| `ThreadLocal` caches | Millions of virtual threads x per-thread map = huge memory | Do not cache per thread; use shared bounded caches or `ScopedValue` for context |
+| Unbounded concurrency | Virtual threads remove the thread-pool limit, so shared collections see far more concurrent writers | Bound with `Semaphore`; use `ConcurrentHashMap`/`LongAdder` over locks |
+
+> **Architect's Note:** Virtual threads make blocking cheap, not shared state cheap. The collection choices in this chapter matter *more* with virtual threads, because contention that a 200-thread pool used to hide becomes visible at 10,000 concurrent tasks.
+
+---
+
+# Chapter 22: High-Performance Collection Libraries and When to Justify Them
+
+> **Goal:** Know the main alternatives to `java.util`, what problem each solves, and how to justify (or reject) adding one.
+
+## 22.1 Signals That JDK Collections Are the Bottleneck
+
+1. Heap histograms dominated by `Integer`, `Long`, `Double`, `HashMap$Node`.
+2. GC allocation rate dominated by boxing in hot loops (visible with JFR allocation profiling or JMH `-prof gc`).
+3. Data sets that do not fit comfortably on-heap, or must survive restarts.
+4. Latency-critical paths (trading, ad-tech, telemetry ingestion) where GC pauses or allocations are unacceptable.
+5. Inter-thread queues showing contention in profiles at millions of messages per second.
+
+If none of these is measured, the answer is almost always **stay with the JDK**.
+
+## 22.2 Library Landscape
+
+| Library | Main strength | Typical use | Trade-offs |
+|---|---|---|---|
+| **Eclipse Collections** | Primitive collections, rich API (`MutableList`, `Bag`, `Multimap`), memory-efficient `UnifiedMap`/`UnifiedSet`, immutable types | Domain-heavy analytics, large in-memory models | Large API surface; non-JDK types can leak into signatures |
+| **fastutil** | Huge set of type-specific primitive maps/lists/sets, big arrays (> 2^31 elements) | Numeric processing, indexes, graph algorithms | Very large jar (can be trimmed); API is low-level |
+| **HPPC** | Lean primitive collections | Search engines and similar | Smaller ecosystem |
+| **Agrona** | Primitive maps, off-heap buffers, ring buffers, used by Aeron | Low-latency messaging, allocation-free paths | Low-level; designed for experts |
+| **JCTools** | Specialized concurrent queues (SPSC, MPSC, MPMC) | High-rate inter-thread hand-off | Must pick the right producer/consumer topology |
+| **Chronicle Map** | Off-heap, optionally persisted (memory-mapped) key-value store | Very large maps, IPC between JVMs on one host, restart survival | Serialization costs; sizing configured up front; licensing for some features |
+| **Guava** | `ImmutableX`, `Multimap`, `BiMap`, `Table`, `BloomFilter` | General productivity | Not primarily about performance |
+| **RoaringBitmap** | Compressed bitmaps of ints | Set operations over millions of ids (filters, segments) | Ints only (and 64-bit variant) |
+
+## 22.3 Examples
+
+```java
+// fastutil: counting without boxing
+Int2IntOpenHashMap counts = new Int2IntOpenHashMap(1_000_000);
+counts.defaultReturnValue(0);
+for (int productId : productIds) counts.addTo(productId, 1);
+int c = counts.get(42);                      // primitive get, no Integer created
+
+// Eclipse Collections: primitive map + list
+MutableIntIntMap stock = new IntIntHashMap();
+stock.addToValue(1001, 5);
+MutableIntList ids = IntLists.mutable.of(3, 1, 2).sortThis();
+
+// Agrona: primitive keys with an explicit "missing" value instead of null
+Long2LongHashMap lastSeen = new Long2LongHashMap(-1L);
+lastSeen.put(userId, System.currentTimeMillis());
+
+// Guava BloomFilter: "definitely not present" checks in ~1.2 bytes per element at 1% FPP
+BloomFilter<String> seen = BloomFilter.create(
+        Funnels.stringFunnel(StandardCharsets.UTF_8), 10_000_000, 0.01);
+if (!seen.mightContain(eventId)) { process(event); seen.put(eventId); }
+// 10M ids at 1% false positives: ~12 MB, versus several hundred MB for a HashSet<String>
+
+// RoaringBitmap: segment intersection
+RoaringBitmap premium = RoaringBitmap.bitmapOf(1, 5, 9, 1_000_000);
+RoaringBitmap active = RoaringBitmap.bitmapOf(5, 9, 42);
+RoaringBitmap target = RoaringBitmap.and(premium, active);   // {5, 9}
+```
+
+> **Production Insight:** A Bloom filter answers "maybe present" or "definitely absent". Use it as a **pre-filter** in front of an exact store (database, cache), never as the source of truth for correctness decisions like payments deduplication.
+
+## 22.4 Justifying a Dependency: Mini ADR Template
+
+```
+Title:     Use fastutil primitive maps in the pricing index
+Context:   Index holds 40M (int productId -> int priceBand) entries per pod.
+           HashMap<Integer,Integer> measured at ~3.1 GB retained (MAT).
+           Young GC pauses p99 = 180 ms; pods sized at 8 GB.
+Decision:  Replace with Int2IntOpenHashMap behind a PriceIndex interface.
+Evidence:  JMH: get() 2.4x faster; JOL: ~0.6 GB retained; GC p99 = 35 ms in load test.
+Scope:     fastutil types MUST NOT appear in public APIs or DTOs.
+Risks:     Jar size (+~20 MB untrimmed); team familiarity -> wiki page + code owner.
+Exit:      Interface allows reverting to JDK maps in one class.
+```
+
+| Checklist before adopting | |
+|---|---|
+| Measured problem (heap dump, JFR, JMH), not intuition | [Y]/[N] |
+| Hidden behind your own interface | [Y]/[N] |
+| Library types kept out of public APIs, DTOs and persistence models | [Y]/[N] |
+| License, maintenance activity and security scanning checked | [Y]/[N] |
+| Benchmark kept in the repo to detect regressions | [Y]/[N] |
+
+---
+
+# Chapter 23: Benchmarking Collections with JMH
+
+> **Goal:** Replace "I think X is faster" with a reproducible measurement, and read the results without fooling yourself.
+
+## 23.1 Why Naive Timing Lies
+
+```java
+// DO NOT benchmark like this
+long start = System.nanoTime();
+for (int i = 0; i < 1_000_000; i++) list.contains(i);
+System.out.println(System.nanoTime() - start);
+```
+
+| Effect | What goes wrong |
+|---|---|
+| JIT warm-up | The first iterations run in the interpreter; later ones are compiled and 10-100x faster |
+| Dead-code elimination | If the result is unused, the JIT may delete the loop entirely |
+| Constant folding | Inputs known at compile time get precomputed |
+| On-stack replacement | A single long loop is compiled differently from a method called repeatedly |
+| GC noise | A collection during the measurement window is attributed to your code |
+| Profile pollution | Benchmarking several implementations in one JVM biases the JIT towards the first |
+
+JMH (Java Microbenchmark Harness, from the OpenJDK team) handles warm-up, forking, black-holing results and statistics.
+
+## 23.2 Project Setup
+
+```bash
+mvn archetype:generate -DinteractiveMode=false \
+  -DarchetypeGroupId=org.openjdk.jmh \
+  -DarchetypeArtifactId=jmh-java-benchmark-archetype \
+  -DgroupId=com.example.bench -DartifactId=collections-bench -Dversion=1.0
+
+cd collections-bench && mvn clean verify
+java -jar target/benchmarks.jar ListIterationBenchmark -prof gc
+```
+
+## 23.3 A Realistic Benchmark
+
+```java
+@BenchmarkMode(Mode.AverageTime)
+@OutputTimeUnit(TimeUnit.MICROSECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 5, time = 1)
+@Fork(value = 2, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
+@State(Scope.Benchmark)
+public class ListIterationBenchmark {
+
+    @Param({"1000", "100000", "1000000"})
+    int size;
+
+    int[] primitive;
+    List<Integer> arrayList;
+    List<Integer> linkedList;
+
+    @Setup(Level.Trial)
+    public void setUp() {
+        primitive = new int[size];
+        arrayList = new ArrayList<>(size);
+        linkedList = new LinkedList<>();
+        Random rnd = new Random(42);                 // fixed seed: reproducible
+        for (int i = 0; i < size; i++) {
+            int v = rnd.nextInt();
+            primitive[i] = v;
+            arrayList.add(v);
+            linkedList.add(v);
+        }
+    }
+
+    @Benchmark
+    public long sumIntArray() {
+        long sum = 0;
+        for (int v : primitive) sum += v;
+        return sum;                                  // returned value is consumed by JMH
+    }
+
+    @Benchmark
+    public long sumArrayList() {
+        long sum = 0;
+        for (Integer v : arrayList) sum += v;
+        return sum;
+    }
+
+    @Benchmark
+    public long sumLinkedList() {
+        long sum = 0;
+        for (Integer v : linkedList) sum += v;
+        return sum;
+    }
+
+    @Benchmark
+    public void containsViaList(Blackhole bh) {
+        bh.consume(arrayList.contains(size / 2));    // Blackhole for multiple results
+    }
+}
+```
+
+## 23.4 Reading the Results
+
+Illustrative output (numbers vary by hardware and JDK; JMH prints a plus-minus sign where this book writes `+-`):
+
+```
+Benchmark                              (size)  Mode  Cnt      Score      Error  Units
+ListIterationBenchmark.sumIntArray       1000  avgt   10      0.250 +-   0.004  us/op
+ListIterationBenchmark.sumArrayList      1000  avgt   10      0.700 +-   0.020  us/op
+ListIterationBenchmark.sumLinkedList     1000  avgt   10      1.100 +-   0.050  us/op
+ListIterationBenchmark.sumIntArray    1000000  avgt   10    280.000 +-   6.000  us/op
+ListIterationBenchmark.sumArrayList   1000000  avgt   10   1400.000 +-  40.000  us/op
+ListIterationBenchmark.sumLinkedList  1000000  avgt   10   4800.000 +- 300.000  us/op
+```
+
+| Column | Meaning |
+|---|---|
+| `(size)` | The `@Param` value for this row |
+| `Mode avgt` | Average time per operation (lower is better). `thrpt` = operations per time unit (higher is better) |
+| `Cnt` | Measurement iterations x forks (5 x 2 = 10) |
+| `Score` | Mean result |
+| `Error` | Half-width of the 99.9% confidence interval. If two scores' intervals overlap, you have not shown a difference |
+| `Units` | Time per op or ops per time |
+
+How to interpret the illustrative numbers above:
+- At 1,000 elements everything fits in L1/L2 cache, so differences are modest.
+- At 1,000,000 elements the gap widens: `int[]` streams through memory; `ArrayList<Integer>` adds one dereference per element; `LinkedList` adds node pointer chasing **and** element dereferences.
+- The large `Error` on `LinkedList` reflects sensitivity to where nodes landed in memory.
+
+### Allocation Profiling with -prof gc
+
+```
+ListIterationBenchmark.sumArrayList:gc.alloc.rate.norm   1000000  avgt  10   0.000 +- 0.001   B/op
+```
+
+`gc.alloc.rate.norm` (bytes allocated per operation) is often more important than time: an operation that allocates 0 B/op will not add GC pressure in production, no matter how often it runs.
+
+## 23.5 Common Benchmarking Mistakes
+
+| Mistake | Consequence | Fix |
+|---|---|---|
+| Not returning or consuming results | Loop eliminated; impossibly fast scores | Return the value or use `Blackhole` |
+| Setup inside `@Benchmark` | Measures allocation of test data | Use `@Setup(Level.Trial)` |
+| `@Setup(Level.Invocation)` for nanosecond operations | Timer overhead dominates | Use Trial/Iteration level and larger operations |
+| Single fork | Result reflects one lucky JIT profile | `@Fork(2)` or more |
+| Benchmark on a laptop on battery | Frequency scaling noise | Dedicated, quiet machine; repeat runs |
+| Comparing scores with overlapping errors | False conclusions | Increase iterations or accept "no difference" |
+| Micro-optimizing without a production profile | Optimizing code that is 0.1% of CPU | Profile first (JFR / async-profiler), benchmark second |
+
+> **Architect's Note:** Keep benchmarks for critical data structures in the repository (a `bench` module) and run them in CI on a schedule. They document *why* a non-obvious collection choice was made and catch regressions when someone "simplifies" it later.
+
+---
+
+# Chapter 24: Production Incident Case Studies
+
+> **Goal:** Learn the diagnosis workflow for collection-related incidents. Each case follows the same structure: **Symptom -> Diagnosis -> Root cause -> Fix -> Prevention**.
+
+## 24.1 The Diagnostic Toolkit
+
+| Need | Command / tool |
+|---|---|
+| Heap dump on OOM (always enable) | `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps` |
+| Heap dump on demand | `jcmd <pid> GC.heap_dump /dumps/app.hprof` (Spring Boot: `/actuator/heapdump`) |
+| Live object histogram | `jcmd <pid> GC.class_histogram` |
+| Thread dump | `jcmd <pid> Thread.print` (take 3, ~5 s apart) |
+| Flight recording | `jcmd <pid> JFR.start name=diag settings=profile duration=5m filename=/dumps/app.jfr` |
+| Leak candidates with GC root paths | `jcmd <pid> JFR.dump name=diag path-to-gc-roots=true filename=/dumps/leak.jfr`, then inspect `jdk.OldObjectSample` events |
+| GC behaviour | `-Xlog:gc*:file=/logs/gc.log:time,uptime,level,tags` |
+| Heap analysis | Eclipse MAT (dominator tree, leak suspects, OQL), VisualVM, IntelliJ profiler |
+| CPU profile | JFR method sampling, async-profiler flame graphs |
+
+```
+Investigation flow
+
+  Symptom ---> Is it memory, CPU, latency or correctness?
+                 |            |          |             |
+          heap dump +   thread dumps   JFR +        logs + reproduce
+          histograms    + CPU profile  GC logs      with real data
+                 \            |          |             /
+                  +-----> Identify the collection <---+
+                                 |
+                  Who owns it? How does it grow? Who mutates it?
+                                 |
+                     Fix -> Load test -> Alert -> Document
+```
+
+## 24.2 Case 1: The Memoization Map That Ate the Heap
+
+**Symptom:** A reporting service is OOMKilled every 3-4 days. Heap after full GC rises in a straight line. No traffic change.
+
+**Diagnosis:** `jcmd GC.class_histogram` shows `HashMap$Node` and `String` at the top. In MAT, the dominator tree shows one `ConcurrentHashMap` retaining 78% of the heap. Path to GC roots: `ReportService.cache`, a field of a Spring singleton.
+
+**Root cause:** `cache.computeIfAbsent(from + "|" + to + "|" + filter, ...)` -- keys include user-chosen date ranges and free-text filters. Effectively unbounded cardinality.
+
+**Fix:** Caffeine with `maximumWeight` (weigher based on report row count) and `expireAfterWrite(15m)`, `recordStats()`.
+
+**Prevention:** Code-review rule: "No `Map` field in a singleton without a documented bound." Alert on heap-after-GC trend and on cache eviction count dropping to zero.
+
+## 24.3 Case 2: Shared HashMap, Pinned CPUs
+
+**Symptom:** After a release, two pods go to 100% CPU on several cores; requests time out; no exceptions in logs.
+
+**Diagnosis:** Three thread dumps 5 s apart show the same threads `RUNNABLE` inside `java.util.HashMap$TreeNode.find` / `HashMap$TreeNode.balanceInsertion` with identical stacks -- they are not making progress.
+
+**Root cause:** A `HashMap` in a `@Component` was populated lazily from request threads. Concurrent `put`s during resize/treeification corrupted the internal structure (Java 8+ avoids the Java 7 resize loop, but concurrent mutation can still corrupt trees and lose entries).
+
+**Fix:** `ConcurrentHashMap` with `computeIfAbsent`; better, preload at startup into an immutable `Map.copyOf`.
+
+**Prevention:** Static analysis / review rule: non-final or mutable `HashMap`/`ArrayList` fields in singletons require a thread-safety comment. Add a concurrency test using many threads against the component.
+
+## 24.4 Case 3: The Export Endpoint and the GC Death Spiral
+
+**Symptom:** Every night at 02:00 latency for all endpoints jumps to seconds; GC logs show back-to-back full GCs; occasionally `OutOfMemoryError: Java heap space`.
+
+**Diagnosis:** JFR allocation profile points to `OrderExportController.export`; heap dump during the event shows 1.3M `Order` entities in the Hibernate persistence context plus 1.3M DTOs in an `ArrayList`.
+
+**Root cause:** `orderRepository.findAll()` called by a partner's nightly export job.
+
+**Fix:** Cursor streaming with fetch size 500, `entityManager.detach` per row, NDJSON `StreamingResponseBody` (Section 19.5). Memory for the export became flat at ~20 MB.
+
+**Prevention:** Ban `findAll()` without `Pageable` on large tables (ArchUnit rule or custom repository base). Enforce a maximum page size in controllers (`spring.data.web.pageable.max-page-size`).
+
+## 24.5 Case 4: Humongous Allocation Storm
+
+**Symptom:** Batch report service on G1 with 4 GB heap shows frequent `Pause Young (Concurrent Start) (G1 Humongous Allocation)` and some `To-space exhausted` events; throughput drops by 40%.
+
+**Diagnosis:** GC log shows humongous regions spiking during report generation. Allocation profiling shows `Arrays.copyOf` from `ArrayList.grow`.
+
+**Root cause:** Results accumulated in `new ArrayList<>()` growing to 3M elements: each 1.5x growth step above ~262K elements allocated a new humongous `Object[]` (region size 2 MB, threshold 1 MB).
+
+**Fix:** Process in chunks of 10,000 rows written straight to the output; where a full list was truly required, presize from a `count` query.
+
+**Prevention:** GC log dashboards with humongous allocation counts; capacity review for any in-memory list above ~100K elements.
+
+## 24.6 Case 5: The Composite Key With a Bad hashCode
+
+**Symptom:** p99 latency of a pricing API grows from 15 ms to 900 ms as the catalog grows; CPU rises proportionally. Small test environments are fine.
+
+**Diagnosis:** JFR method profiling: 60% of CPU in `PriceKey.equals` and `HashMap$TreeNode.find`. Histogram shows 400K `HashMap$TreeNode` instances.
+
+**Root cause:** `PriceKey.hashCode()` returned `regionId ^ productId`. Region ids and product ids were drawn from overlapping small integer ranges, so many different keys produced the same few hash values. `PriceKey` was not `Comparable`, so treeified bins could not order colliding keys.
+
+**Fix:** Convert `PriceKey` to a record (proper 31-based combination) -- p99 returned to 12 ms.
+
+**Prevention:** Unit test asserting distribution of hash codes over a realistic sample (for example, distinct hash count >= 99% of distinct keys). Prefer records for keys.
+
+## 24.7 Case 6: Orphans That Never Get Deleted
+
+**Symptom:** Users report deleted order lines reappearing. Database shows duplicate line rows for some orders.
+
+**Diagnosis:** `Order.lines` is a `Set<OrderLine>`; `OrderLine` uses Lombok `@EqualsAndHashCode` including the generated `id`. Debugging shows `lines.remove(line)` returning `false` for lines that were added and persisted in the same transaction.
+
+**Root cause:** The hash code changed when the id was assigned on flush, leaving the element in the wrong bucket (Section 19.3).
+
+**Fix:** Id-based `equals` with a constant class-based `hashCode`; removed Lombok equality from all entities.
+
+**Prevention:** ArchUnit rule: classes annotated with `@Entity` must not use `@Data` or `@EqualsAndHashCode`. Integration test: add, flush, remove, flush, assert row count.
+
+## 24.8 Case 7: It Worked on Java 8
+
+**Symptom:** After upgrading from Java 8 to Java 17, a rules engine fails intermittently with `IllegalStateException: Recursive update`.
+
+**Diagnosis:** Stack trace shows `ConcurrentHashMap.computeIfAbsent` re-entered from inside its own mapping function while resolving dependent rules.
+
+**Root cause:** Recursive `computeIfAbsent` (Section 21.3). On Java 8 the same code occasionally hung at 100% CPU, which had been attributed to "infrastructure issues" and fixed by restarts.
+
+**Fix:** Resolve dependencies outside the map, then `putIfAbsent`; added cycle detection for rule graphs.
+
+**Prevention:** Code-review rule: no map access inside `compute*` functions. JDK upgrade test plans should include concurrency and caching code paths, not just compilation.
+
+## 24.9 Case 8: CopyOnWriteArrayList as an In-Flight Registry
+
+**Symptom:** A gateway's young GC frequency triples after adding request tracking; allocation rate reaches ~2 GB/s.
+
+**Diagnosis:** JFR allocation samples show `Arrays.copyOf` in `CopyOnWriteArrayList.add` and `remove`.
+
+**Root cause:** Every request added itself to a `CopyOnWriteArrayList` of in-flight requests (~8,000 elements) and removed itself at completion -- two full array copies per request at 15,000 requests/s.
+
+**Fix:** `ConcurrentHashMap.newKeySet()` keyed by request id; the metric "in-flight count" moved to a `LongAdder`.
+
+**Prevention:** Review rule: copy-on-write collections require a comment stating expected write frequency and size.
+
+## 24.10 Incident Pattern Summary
+
+| Symptom | First tool | Typical collection root cause |
+|---|---|---|
+| Heap grows linearly over days | Heap dump -> dominator tree | Unbounded map, listener registry, ThreadLocal |
+| Sudden OOM at specific times | JFR allocation + heap dump | Loading entire result sets into lists |
+| 100% CPU, no errors | Thread dumps, CPU profile | Concurrent `HashMap` mutation, hash collisions, recursive compute |
+| Latency grows with data size | CPU profile | Poor `hashCode`, `List.contains` in loops, `LinkedList.get(i)` |
+| High allocation rate | JFR / `-prof gc` | Copy-on-write misuse, boxing, over-presized temporary collections |
+| Wrong or duplicate data | Logs + targeted tests | Mutable keys, entity equality, `TreeSet` comparator dropping items |
+
+---
+
+# Chapter 25: Architect Decision Matrix and Review Checklist
+
+> **Goal:** A one-stop reference for choosing collections and reviewing collection-heavy code at architect level.
+
+## 25.1 Master Decision Matrix
+
+| Requirement | Default choice | Strong alternative | Avoid |
+|---|---|---|---|
+| Ordered list, index access | `ArrayList` (presized when known) | `List.of` / `Stream.toList()` for read-only results | `LinkedList`, `Vector` |
+| Queue / stack (single thread) | `ArrayDeque` | -- | `Stack`, `LinkedList` |
+| Key-value lookup | `HashMap` (`HashMap.newHashMap(n)`) | `EnumMap` for enum keys | `Hashtable` |
+| Insertion-ordered map or set | `LinkedHashMap` / `LinkedHashSet` | Sequenced APIs (Java 21) | Relying on `HashMap` order |
+| Sorted keys, range queries | `TreeMap` / `TreeSet` | Sorted array + binary search for read-only data | Sorting a list on every request |
+| Uniqueness / membership | `HashSet` | `EnumSet`; Bloom filter as a pre-filter | `List.contains` in loops |
+| Immutable reference data | `Map.copyOf` / `List.copyOf` behind a `volatile` field | Guava `ImmutableMap` | Mutable shared maps |
+| Shared mutable map | `ConcurrentHashMap` | `ConcurrentSkipListMap` when sorted | `synchronizedMap`, plain `HashMap` |
+| Concurrent counters | `ConcurrentHashMap<K, LongAdder>` | Micrometer counters | `synchronized` increments |
+| Rarely changing listener list | `CopyOnWriteArrayList` | Immutable list + `volatile` | `synchronizedList` iteration without lock |
+| Producer-consumer | `ArrayBlockingQueue` (bounded) | `LinkedBlockingQueue(capacity)` | Unbounded queues |
+| In-process cache | Caffeine | `LinkedHashMap` LRU for small, low-QPS cases | Unbounded `ConcurrentHashMap` |
+| Millions of primitive values | Primitive arrays / fastutil / Eclipse Collections | RoaringBitmap for int sets | `List<Integer>`, `Map<Long, Long>` |
+| Huge or restart-surviving data | External store (DB, Redis) | Chronicle Map (off-heap) | Heap above the compressed-oops limit |
+| Large result sets | Keyset pagination, cursor streaming | Spring Batch | `findAll()` into a `List` |
+
+## 25.2 Choosing by Non-Functional Requirement
+
+| NFR | Questions to ask | Collection implications |
+|---|---|---|
+| Latency (p99) | Any O(n) operations on hot paths? Lock contention? GC pauses? | Hash-based lookups, contiguous memory, lock-free reads, bounded sizes |
+| Throughput | Allocation per request? Contended locks? | Presizing, primitives, `LongAdder`, avoid copy-on-write under writes |
+| Memory | Bytes per entry x entries x pods? | Primitive collections, compact keys, bounded caches, off-heap |
+| Correctness | Are keys immutable? Is equality well defined? | Records, defensive copies, consistent entity equality |
+| Determinism | Does output order matter (APIs, signatures, tests)? | `List`, `LinkedHashMap`, explicit sorting; never `HashSet`/`Set.of` order |
+| Security | Do untrusted inputs become keys or sizes? | Input limits, typed DTOs, bounded collections, keyed hashing |
+| Operability | Can we see sizes, hit rates, queue depths? | Micrometer gauges, cache stats, executor metrics |
+
+## 25.3 Code Review Checklist
+
+### API Design
+- [ ] Parameters and return types use interfaces (`List`, `Map`, `Set`), not implementations.
+- [ ] Methods return empty collections, never `null`.
+- [ ] Returned collections are immutable or documented as views; no internal state leaks.
+- [ ] Records and events defensively copy collection components (`List.copyOf`).
+- [ ] Output order is deterministic where clients, caches, or signatures depend on it.
+
+### Correctness
+- [ ] Keys of `HashMap`/`HashSet` are immutable with consistent `equals`/`hashCode` (records preferred).
+- [ ] `TreeMap`/`TreeSet` comparators are consistent with equals or include tie-breakers.
+- [ ] No `BigDecimal`, floating-point or array keys without normalization.
+- [ ] No modification of a collection while iterating it (use `removeIf`, iterators).
+- [ ] `subList`, `Arrays.asList`, `keySet()`, `values()` views are not stored beyond their source's lifetime.
+
+### Concurrency
+- [ ] Every mutable collection field in a singleton is thread-safe or confined, and documented.
+- [ ] Compound operations use atomic methods (`computeIfAbsent`, `merge`), not check-then-act.
+- [ ] `compute*` functions are short, do no I/O and do not touch the same map.
+- [ ] Copy-on-write collections have a documented low write rate.
+- [ ] Executor queues are bounded with an explicit rejection policy.
+
+### Memory and Performance
+- [ ] Long-lived maps have a documented bound or use a bounded cache.
+- [ ] Capacity estimate (bytes per entry x entries) exists for large structures.
+- [ ] Collections are presized when the size is known; not over-presized in hot paths.
+- [ ] No `List.contains`/`indexOf` inside loops over large data -- use a `Set`/`Map`.
+- [ ] No boxing-heavy collections in hot numeric loops.
+- [ ] No unbounded `findAll()` or result lists; pagination or streaming is used.
+
+### Persistence and Serialization
+- [ ] Entity collections mapped deliberately (`Set` vs bag vs `@OrderColumn`).
+- [ ] Entity equality follows the project standard; no Lombok `@Data` on entities.
+- [ ] Managed collections are mutated, never replaced.
+- [ ] Entities are not serialized directly to JSON; DTOs are used.
+- [ ] Generic collections are deserialized with `TypeReference`.
+
+### Observability
+- [ ] Caches record stats and export metrics.
+- [ ] Queue depth and executor saturation are monitored.
+- [ ] Heap dumps on OOM are enabled and stored somewhere persistent.
+
+## 25.4 Anti-Pattern Catalogue
+
+| Smell | Why it hurts | Fix |
+|---|---|---|
+| `static Map` used as a cache | Unbounded growth, no expiry | Caffeine with size and TTL |
+| `new HashMap<>()` field mutated by request threads | Corruption, lost writes, CPU spin | `ConcurrentHashMap` or immutable snapshot |
+| `list.contains(x)` in a loop | O(n^2) | Convert to `HashSet` once |
+| `LinkedList` "for fast inserts" | Cache misses, 6x memory per element | `ArrayList` / `ArrayDeque` |
+| `Collectors.toMap` without merge function on non-unique keys | `IllegalStateException: Duplicate key` in production data | Supply merge function or use `groupingBy` |
+| `Collectors.toMap` with possible null values | `NullPointerException` | Filter nulls or collect manually |
+| `parallelStream()` in request handling | Competes for the shared common ForkJoinPool | Sequential streams, or a dedicated executor for real parallel work |
+| Returning `Set.of`/`HashSet` to JSON | Non-deterministic output order | `List` or sorted collection |
+| `findAll()` on large tables | OOM, GC storms | Keyset pagination or streaming |
+| Lombok `@Data` on entities | Broken sets, lazy loading, recursion | Explicit entity equality |
+| Unbounded executor queue | OOM under overload, unbounded latency | `ArrayBlockingQueue` + rejection policy |
+| Recursive `computeIfAbsent` | Hang, ISE, or deadlock depending on JDK and data | Compute outside, then `putIfAbsent` |
+
+## 25.5 The Ten Rules
+
+1. **Default to `ArrayList`, `HashMap`, `HashSet`, `ArrayDeque`** -- deviate only with a reason you can state.
+2. **Every long-lived collection needs a bound.** If you cannot state it, you have a leak.
+3. **Keys must be immutable** and have well-distributed, consistent `equals`/`hashCode`.
+4. **Expose immutable collections** across boundaries; copy defensively in records.
+5. **Never share mutable non-thread-safe collections** between threads; prefer immutable snapshots.
+6. **Atomic means per key** in `ConcurrentHashMap`; keep `compute*` functions tiny.
+7. **Do the memory math** -- bytes per entry x entries x pods -- before production does it for you.
+8. **Stream or page large data**; never load unbounded result sets into lists.
+9. **Measure before optimizing** with JFR, heap dumps and JMH; justify every non-JDK collection.
+10. **Make collections observable** -- sizes, hit rates, queue depths -- so you see problems before users do.
+
+---
+
+
+
+# Chapter 26: Interview Preparation - 150+ Questions with Answers
 
 ---
 
@@ -4613,7 +6754,7 @@ Uses a `ForwardingNode` marker. Multiple threads can help with transfer. Bins ar
 All keys hash to the same bucket. Pre-Java 8: O(n) per operation (linked list). Java 8+: O(log n) (tree). Caused by poor `hashCode()` implementation or hash-flooding attacks.
 
 **Q136. How would you prevent hash-flooding DoS attacks?**
-Java 8's treeification mitigates this (O(log n) vs O(n)). Additionally, use `String` keys (Java uses randomized hash seeds since Java 7u6), limit collection sizes, use `ConcurrentHashMap`.
+Java 8's treeification bounds the worst case per bucket to O(log n) instead of O(n) (most effective when keys are `Comparable`, like `String`). Note that the alternative/randomized String hashing added in Java 7u6 was removed in Java 8, so treeification is the JDK-level defense. At the edge, limit untrusted input: cap request parameters, form fields, headers and JSON object keys (e.g., Tomcat `maxParameterCount`), cap collection sizes built from client data, and rate-limit abusive clients. See Chapter 17.
 
 **Q137. Design a rate limiter using Java Collections.**
 Use `ConcurrentHashMap<String, Deque<Instant>>` to track request timestamps per client. On each request, remove expired timestamps and check if count exceeds limit.
@@ -4686,7 +6827,7 @@ ConcurrentLinkedQueue<Event> eventQueue;
 
 ---
 
-# Chapter 15: Coding Exercises and Problems
+# Chapter 27: Coding Exercises and Problems
 
 ## Exercise 1: Find Duplicates in a List
 

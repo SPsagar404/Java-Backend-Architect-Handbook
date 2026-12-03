@@ -99,13 +99,13 @@ Growth Pattern (starting from default capacity 10):
 Capacity:  10 -> 15 -> 22 -> 33 -> 49 -> 73 -> 109 -> 163 -> 244 -> ...
 
 To store 1,000,000 elements:
-- Number of resizes: ~44 times
+- Number of resizes: ~29 times (1.5x growth: 10 x 1.5^29 is about 1.3M)
 - Total elements copied across all resizes: ~2,000,000 (2x total elements)
 - Amortized cost per add(): O(1) -- despite O(n) individual resizes
 
 Pre-sizing avoidance:
 new ArrayList<>(1_000_000)  -- ZERO resizes, ZERO copies
-new ArrayList<>()          -- 44 resizes, 2M copies
+new ArrayList<>()          -- ~29 resizes, ~2M copies
 ```
 
 **Production Rule:** Always pre-size ArrayList when you know or can estimate the size:
@@ -114,6 +114,8 @@ new ArrayList<>()          -- 44 resizes, 2M copies
 List<DTO> dtos = new ArrayList<>(entities.size()); // Pre-sized
 for (Entity e : entities) { dtos.add(toDTO(e)); }
 ```
+
+> **Production Insight:** Amortized O(1) hides two production costs. First, each growth step briefly needs **both** the old and new arrays in memory (about 2.5x the final size at the moment of the last copy). Second, on G1 every backing array larger than half a heap region is a *humongous* object allocated directly in the old generation; a list growing past a few hundred thousand elements can trigger a burst of humongous allocations (see Chapter 16.2). For large lists, presize from a known count -- or better, do not materialize the list at all and stream the data (Chapter 19.5).
 
 ### Thread Safety
 **ArrayList is NOT thread-safe.** For concurrent access:
@@ -155,6 +157,16 @@ public class ProductService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** Three refinements for modern code:
+> - On Java 16+, prefer `stream().map(...).toList()` over wrapping `Collectors.toList()` in `Collections.unmodifiableList(...)`: it is shorter, already unmodifiable, and permits `null` elements.
+> - Removing elements inside an index loop (`list.remove(i)`) is O(n) per removal and O(n^2) overall; `list.removeIf(predicate)` compacts the array in a single O(n) pass.
+> - `ArrayList` is a poor queue: `remove(0)` shifts every element. Code that repeatedly takes from the front of a "work list" should use `ArrayDeque`. For long-lived lists that have finished growing, `trimToSize()` releases up to a third of the backing array.
+
+> **Architect's Note:** `ArrayList` is the default list for a reason: contiguous references, amortized O(1) append and excellent CPU-cache behavior. The two production costs are (1) growth copies -- each resize allocates a new array 1.5x larger and copies everything, so a list built to 10M elements goes through dozens of resizes and leaves large garbage arrays behind (pre-size with `new ArrayList<>(expected)` when the size is known, e.g. from a DB count or page size), and (2) `remove(0)` / `add(0, x)` shift every element -- if you remove from the front, you wanted an `ArrayDeque`.
+
 
 ---
 
@@ -267,6 +279,8 @@ LinkedList in Memory:   [A]-->[somewhere in heap][B]-->[elsewhere][C]...
 
 **Benchmark Reality:** Even for operations where LinkedList has O(1) complexity (like insertion at a known iterator position), ArrayList is often faster in practice due to CPU cache effects -- up to 10x faster for sequential access patterns.
 
+> **Architect's Note:** Precise numbers (compressed oops, Chapter 15): a `LinkedList.Node` is 24 bytes versus a 4-byte array slot in `ArrayList`, so the structure alone is about 6x larger, before counting the elements. In over a decade of production code reviews, legitimate uses of `LinkedList` are rare enough that many teams ban it via static analysis and use `ArrayList` for lists and `ArrayDeque` for queues. When you need O(1) removal of arbitrary known entries (for example an LRU), use a structure designed for it (`LinkedHashMap`, Caffeine) rather than a general-purpose `LinkedList`.
+
 ### Interview Questions for List Implementations
 
 **Q: A developer says "I use LinkedList because insertion is O(1)". Is that correct?**
@@ -274,6 +288,7 @@ A: Partially. Insertion at a KNOWN position (via iterator) is O(1). But finding 
 
 **Q: When would you actually use LinkedList in production?**
 A: Almost never as a List. The only valid use is as a `Deque` (double-ended queue) when you need both `addFirst()` and `addLast()` O(1). But even then, `ArrayDeque` is faster. LinkedList's real niche: when you need to remove elements during iteration using `Iterator.remove()` without shifting.
+
 
 ---
 
@@ -303,6 +318,9 @@ List<String> list = Collections.synchronizedList(new ArrayList<>());
 // OR use CopyOnWriteArrayList for concurrent read-heavy scenarios
 List<String> list = new CopyOnWriteArrayList<>();
 ```
+
+> **Production Insight:** `Vector` and `Stack` still appear in legacy code. Their per-method `synchronized` gives a false sense of safety: compound actions (`if (!v.contains(x)) v.add(x)`) and iteration are still racy, while every single call pays for a lock. Migrate to `ArrayList` (thread-confined), `CopyOnWriteArrayList` (read-mostly shared) or a `java.util.concurrent` queue.
+
 
 ---
 
@@ -414,6 +432,11 @@ Old array is eventually GC'd when iterator finishes
 
 **Warning:** CopyOnWriteArrayList is TERRIBLE for write-heavy workloads. Adding 1000 elements to a list of 10,000 creates 1000 array copies of ~10,000 elements each = 10 million element copies!
 
+> **Production Insight:** Snapshot iteration has semantic consequences, not just performance ones. A listener that unregisters itself may still receive the event currently being dispatched (the iterator holds the old array), and a listener registered during dispatch will not receive it. Design listeners to tolerate one late event. Also remember that `CopyOnWriteArrayList.addIfAbsent` and `CopyOnWriteArraySet.add` are O(n) scans plus an O(n) copy. Do the write-rate arithmetic in Chapter 21.5 before choosing copy-on-write for anything that changes per request.
+
+> **Architect's Note:** Every write copies the entire array, so a 10,000-element COW list written 100 times per second generates megabytes of garbage per second and serializes writers on a single lock. Reserve it for small, read-mostly data (listeners, interceptors, routing rules). Its iterators are snapshots: a listener added during a broadcast will not receive the event currently being dispatched -- usually desirable, but document it.
+
+
 ---
 
 # Chapter 4: Set Implementations Deep Dive
@@ -512,6 +535,13 @@ System.out.println(set.contains(list1)); // FALSE! hashCode changed!
 
 **Production Rule:** Objects stored in HashSet (or used as HashMap keys) must be effectively immutable. Use `String`, `Integer`, `Long`, `enum`, or immutable records.
 
+> **Architect's Note:** A `HashSet<String>` used for deduplication only protects **one JVM, one process lifetime**. In a horizontally scaled service with retries, the same message can reach a different pod, or arrive after a restart. Real idempotency needs a durable check -- a unique constraint or an idempotency-key table in the database. In-memory sets are a fast first filter; for long-running stream deduplication bound them with a time window (a Caffeine cache with `expireAfterWrite`) or a Bloom filter, otherwise they grow forever (about 40 bytes per entry plus the element itself). JPA entities in a `HashSet` have their own traps -- see Chapter 19.3.
+
+> **Architect's Note:** A `HashSet` is a `HashMap` with a dummy value, so it inherits HashMap costs: roughly 32-48 bytes of overhead per element plus the element itself. For deduplicating millions of IDs consider a `BitSet` (dense integer IDs), a sorted primitive array or a primitive set library. For deduplicating unbounded streams (event IDs, idempotency keys) a set is a memory leak -- use a bounded/expiring structure (Caffeine, Redis with TTL) or a database unique constraint.
+
+> **Production Insight:** Every `HashSet` is only as correct as its elements' `equals`/`hashCode`. JPA entities, mutable DTOs and objects whose hash uses a generated ID are the classic cause of "duplicate" elements and failed `contains`/`remove` calls. See Chapter 19 for entity equality rules.
+
+
 ---
 
 ## 4.2 LinkedHashSet
@@ -559,6 +589,9 @@ public class NavigationService {
     }
 }
 ```
+
+> **Production Insight:** Use `LinkedHashSet` whenever iteration order leaks to the outside world -- JSON arrays in API responses, generated SQL `IN` lists, log output, test assertions. `HashSet` order depends on capacity and hash codes and can change between JDK versions or after a resize, producing flaky tests and non-deterministic responses that break ETags and contract tests.
+
 
 ---
 
@@ -622,6 +655,10 @@ TreeSet<Employee> safe = new TreeSet<>(
 );
 ```
 
+> **Production Insight:** Two more comparator bugs appear regularly in production:
+> - **Subtraction comparators overflow:** `(a, b) -> a.getAmount() - b.getAmount()` gives the wrong sign when the difference exceeds `Integer.MAX_VALUE` (for example, large negative and positive values), silently corrupting `TreeSet`/`TreeMap` ordering. Use `Integer.compare` / `Comparator.comparingInt`.
+> - **Null handling:** `Comparator.comparing(Employee::getDepartment)` throws `NullPointerException` on the first null department -- often only with production data. Make the policy explicit: `Comparator.comparing(Employee::getDepartment, Comparator.nullsLast(Comparator.naturalOrder()))`.
+
 ### Enterprise Usage
 ```java
 @Service
@@ -645,6 +682,13 @@ public class PricingService {
     }
 }
 ```
+
+---
+
+> **Architect's Note:** The `PricingService` example loads all tiers from the database on **every** `findTier` call. In production, build the `NavigableSet` (or a `TreeMap<Integer, PriceTier>` keyed by minimum quantity, which makes `floorEntry(quantity)` read naturally without a dummy search object) once, publish it as an immutable snapshot through a `volatile` field, and refresh it on a schedule or on a change event (Chapter 16.1). Sorted structures are ideal for read-mostly reference data precisely because they can be built once and shared lock-free.
+
+> **Architect's Note:** `TreeSet` uses the `Comparator` (or `compareTo`) for equality, **not** `equals`. A comparator that compares only `price` silently drops distinct products with equal prices. Always add a unique tie-breaker (`thenComparing(Product::getId)`). Each element also costs a ~40-byte tree node and lookups chase ~log2(n) pointers; for read-only sorted data, a sorted array with `Arrays.binarySearch` is far cheaper.
+
 
 ---
 
@@ -699,6 +743,11 @@ public class SecurityService {
 
 ### Performance
 All operations are **O(1)** using bitwise operations. EnumSet is the **fastest Set implementation** in Java.
+
+> **Production Insight:** `EnumSet` and `EnumMap` are internally keyed by `ordinal()`. That is perfect in memory but dangerous if ordinals leak into **persistence or messages**: inserting a new constant in the middle of an enum shifts every ordinal after it. Persist enums by name (`@Enumerated(EnumType.STRING)`, JSON strings), and if you store a permission set as a bitmask for compactness, define explicit, stable bit positions per constant rather than relying on declaration order.
+
+> **Production Insight:** `EnumSet` is a bit vector (a single `long` for up to 64 constants), so `contains`, `addAll` and `retainAll` are single bitwise operations. It is the ideal representation for permissions, feature flags, status filters and role sets. Prefer it over `Set<String>` for any closed set of values; it also gives you compile-time safety.
+
 
 ---
 
@@ -841,6 +890,18 @@ for (int x : pq) { ... } // NOT in sorted order!
 
 **Production Tip:** Use PriorityQueue when you only need the min/max element repeatedly (scheduling, top-N). If you need all elements sorted, use `TreeSet` or sort a `List`.
 
+> **Architect's Note:** For "top K of N" (top 10 products out of 5 million sales rows), do **not** add all N elements to a max-heap. Keep a **min-heap of size K**: O(N log K) time and O(K) memory.
+>
+> ```java
+> PriorityQueue<Sale> top = new PriorityQueue<>(k + 1, Comparator.comparingLong(Sale::amount));
+> for (Sale s : sales) {            // can be a stream over a DB cursor
+>     top.offer(s);
+>     if (top.size() > k) top.poll(); // evict the smallest of the current top K
+> }
+> ```
+>
+> Two further pitfalls: `PriorityQueue` is unbounded and not thread-safe (use `PriorityBlockingQueue` across threads, and bound it yourself), and **mutating an element's priority while it is in the queue silently breaks the heap invariant** -- remove it, update it, then re-insert it.
+
 ### Interview Questions for Queue/Deque Implementations
 
 **Q: What is the time complexity of PriorityQueue.remove(Object)?**
@@ -848,6 +909,13 @@ A: O(n). It performs a linear search to find the element, then O(log n) sift ope
 
 **Q: Why does ArrayDeque use a power-of-2 array size?**
 A: To enable bitwise AND for index wrapping: `index & (length - 1)` instead of `index % length`. Bitwise AND is ~10x faster than modulo on most CPUs.
+
+> **Architect's Note:** This answer describes the JDK 8 implementation. Since JDK 9, `ArrayDeque` was rewritten: capacity is no longer forced to a power of two and indexes wrap with simple comparisons (`if (++i >= length) i = 0`). The interview point still stands for `HashMap`, whose table length is always a power of two. Being able to say "this changed in JDK 9" is the kind of precision that distinguishes an architect-level answer.
+
+> **Architect's Note:** `PriorityQueue` is not thread-safe and its iterator does **not** return elements in priority order (only `poll()` does). For scheduling across threads use `PriorityBlockingQueue` (unbounded -- guard capacity yourself) or `DelayQueue`. For top-K over a large stream keep a min-heap of size K: O(n log K) time and O(K) memory instead of sorting the full dataset.
+
+> **Production Insight:** Priority-based job queues can starve low-priority work indefinitely under sustained load. Production schedulers add **aging** (priority rises with wait time) or use separate queues per priority with weighted polling.
+
 
 ---
 
@@ -904,6 +972,9 @@ queue.offer("A"); queue.offer("B"); queue.offer("C");
 String first = queue.poll(); // "A"
 ```
 
+> **Architect's Note:** `ArrayDeque` is the correct default for stacks, FIFO queues and sliding windows in single-threaded code: a circular array with no per-element node, faster than both `Stack` and `LinkedList`. It rejects `null` (so `poll()` returning `null` unambiguously means empty). For cross-thread hand-off use a `BlockingQueue` -- `ArrayDeque` gives no memory-visibility guarantees.
+
+
 ---
 
 ## 5.3 LinkedList as Queue
@@ -925,5 +996,7 @@ String head = queue.poll(); // "A"
 **Use LinkedList only when you need:**
 - A list that also acts as a queue
 - Frequent insertion/removal at arbitrary positions during concurrent iteration
+
+> **Production Insight:** `LinkedList` permits `null` elements, but `Queue.poll()` and `peek()` use `null` to mean "empty". A `null` element in a queue is therefore indistinguishable from an empty queue and typically causes a consumer loop to stop early. Treat a need for `null` queue elements as a design smell; use a sentinel object or `Optional` wrapper instead.
 
 ---

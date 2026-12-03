@@ -1,7 +1,7 @@
 
-# Part 18: Microservices Best Practices
+# Part 33: Microservices Best Practices
 
-## 18.1 API Design Best Practices
+## 33.1 API Design Best Practices
 
 ### RESTful Naming Conventions
 ```
@@ -49,7 +49,7 @@ public class ApiResponse<T> {
 | 500 | Internal Server Error | Unexpected failure |
 | 503 | Service Unavailable | Service down |
 
-## 18.2 API Versioning
+## 33.2 API Versioning
 
 ```
 Strategy 1: URL Path (most common)
@@ -66,7 +66,7 @@ Strategy 3: Query Parameter
 
 Recommendation: Use **URL path versioning** for simplicity and cacheability.
 
-## 18.3 Error Handling Strategy
+## 33.3 Error Handling Strategy
 
 ```java
 // Global exception handler
@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
 }
 ```
 
-## 18.4 Database Design Rules
+## 33.4 Database Design Rules
 
 | Rule | Description |
 |---|---|
@@ -115,7 +115,7 @@ public class GlobalExceptionHandler {
 | Use connection pooling | HikariCP with appropriate pool sizes |
 | Read replicas for read-heavy services | Separate write and read traffic |
 
-## 18.5 General Best Practices
+## 33.5 General Best Practices
 
 | Practice | Why |
 |---|---|
@@ -132,7 +132,7 @@ public class GlobalExceptionHandler {
 
 ---
 
-# Part 19: Interview Questions (100+)
+# Part 34: Interview Questions (100+)
 
 ## Fundamentals (Q1-Q20)
 
@@ -461,7 +461,7 @@ Evaluate: team size (> 8 people?), deployment frequency (weekly?), scaling needs
 
 ---
 
-# Part 20: Hands-on Exercises
+# Part 35: Hands-on Exercises
 
 ## Exercise 1: Build an API Gateway
 

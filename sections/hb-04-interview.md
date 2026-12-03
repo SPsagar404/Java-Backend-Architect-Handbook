@@ -1,7 +1,7 @@
 
-# Part 22: Design Patterns Used
+# Part 35: Design Patterns Used
 
-## 22.1 Repository Pattern
+## 35.1 Repository Pattern
 
 **What:** Encapsulates data access logic behind an interface, providing a collection-like API.
 
@@ -28,7 +28,7 @@ public class OrderService {
 private OrderRepository orderRepository;
 ```
 
-## 22.2 DAO Pattern (Data Access Object)
+## 35.2 DAO Pattern (Data Access Object)
 
 **What:** Similar to Repository but closer to the persistence mechanism. Often wraps EntityManager directly.
 
@@ -52,7 +52,7 @@ public class CustomOrderDao {
 }
 ```
 
-## 22.3 Specification Pattern
+## 35.3 Specification Pattern
 
 **What:** Encapsulates query criteria into reusable, composable objects.
 
@@ -67,7 +67,7 @@ Specification<Product> spec = Specification
 productRepository.findAll(spec, pageable);
 ```
 
-## 22.4 Unit of Work Pattern
+## 35.4 Unit of Work Pattern
 
 **What:** Tracks all changes during a business transaction and persists them as a single unit.
 
@@ -107,7 +107,7 @@ public void processOrder(OrderRequest request) {
 }
 ```
 
-## 22.5 Identity Map Pattern
+## 35.5 Identity Map Pattern
 
 **What:** Ensures that within a single Unit of Work (Session), each database row is represented by exactly ONE Java object. Loading User(id=1) twice returns the same object reference.
 
@@ -128,9 +128,9 @@ public void demo() {
 
 ---
 
-# Part 23: Best Practices
+# Part 36: Best Practices
 
-## 23.1 Entity Design
+## 36.1 Entity Design
 
 ### Deep Theory: Why equals/hashCode Must Use Business Key
 
@@ -183,7 +183,7 @@ public void addOrder(Order order) {
 @PreUpdate void onUpdate() { updatedAt = Instant.now(); }
 ```
 
-## 23.2 Transaction Boundaries
+## 36.2 Transaction Boundaries
 
 ```java
 // 1. Keep transactions SHORT -- only in service layer
@@ -212,7 +212,7 @@ public void processPayment(PaymentRequest req) {
 }
 ```
 
-## 23.3 Avoiding LazyInitializationException
+## 36.3 Avoiding LazyInitializationException
 
 ```java
 // Rule: Access all lazy data WITHIN the @Transactional boundary
@@ -233,7 +233,7 @@ public CustomerDTO getCustomer(Long id) {
 }
 ```
 
-## 23.4 Query Writing Rules
+## 36.4 Query Writing Rules
 
 1. **Never use `SELECT *` in production** -- use DTO projections
 2. **Add indexes** for columns used in WHERE, JOIN, ORDER BY
@@ -244,7 +244,7 @@ public CustomerDTO getCustomer(Long id) {
 
 ---
 
-# Part 24: Interview Questions (100+)
+# Part 37: Interview Questions (100+)
 
 ## Hibernate Fundamentals (Q1-Q25)
 
@@ -565,7 +565,7 @@ Loading aggregate data by iterating entities instead of using GROUP BY queries. 
 
 ---
 
-# Part 25: Coding Exercises (20)
+# Part 38: Coding Exercises (20)
 
 ## Exercise 1: Basic Entity with Auditing
 ```java
